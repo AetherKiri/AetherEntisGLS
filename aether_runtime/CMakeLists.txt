@@ -96,6 +96,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS" AND AETHERKIRI_BUILD_ENTISGLS_IOS_TESTS)
     add_executable(aether_entisgls_ios_host_test MACOSX_BUNDLE tests/ios_host_test.mm
         "${entis_vendor}/native/platform/ios/ios_gl_context.mm")
     target_include_directories(aether_entisgls_ios_host_test PRIVATE "${entis_vendor}/native")
+    target_compile_definitions(aether_entisgls_ios_host_test PRIVATE STUDYSTEADY_PLATFORM_SDL3=1)
     target_compile_options(aether_entisgls_ios_host_test PRIVATE -fobjc-arc)
     target_link_libraries(aether_entisgls_ios_host_test PRIVATE SDL3::SDL3
         "-framework UIKit" "-framework OpenGLES")

@@ -6,11 +6,12 @@
 #endif
 #include <SDL3/SDL_video.h>
 #if defined(SDL_PLATFORM_IOS)
+// E-mote's shared EAGL context can be current while the host has SDL unbound.
+// The OpenGLES framework dispatches these core ES functions to the native context.
 #include <OpenGLES/ES3/gl.h>
 #else
 #include <SDL3/SDL_opengl.h>
 #include <SDL3/SDL_opengl_glext.h>
-#endif
 #include <stdexcept>
 #include <string>
 
@@ -224,6 +225,7 @@ inline Functions& Get() {
 #define glUseProgram (::study::platform::gl::Get().UseProgram)
 #define glVertexAttribPointer (::study::platform::gl::Get().VertexAttribPointer)
 #define glViewport (::study::platform::gl::Get().Viewport)
+#endif // SDL_PLATFORM_IOS
 #else
 #include <GLES2/gl2.h>
 #endif
