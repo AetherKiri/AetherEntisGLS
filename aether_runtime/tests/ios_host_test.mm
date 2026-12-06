@@ -3,6 +3,7 @@
 #import <OpenGLES/EAGL.h>
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+#include "platform/gl.h"
 #include "platform/sdl/gl_drawable.h"
 #include "platform/ios/ios_gl_context.h"
 #include <stdexcept>
@@ -41,14 +42,17 @@ void run(UIWindow* host) {
         glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
         glClearColor(1, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT); verifyPixel(true);
         auto* shared = study::platform::sdl::CreateIOSSharedGLContext(context);
-        require(shared && study::platform::sdl::MakeIOSGLContextCurrent(shared), "E-mote shared context");
+        require(shared, "create E-mote shared context");
+        require(SDL_GL_MakeCurrent(window, nullptr), "release the SDL context between host ticks");
+        require(study::platform::sdl::MakeIOSGLContextCurrent(shared), "activate E-mote shared context");
+        require(!SDL_GL_GetCurrentContext(), "shared EAGL rendering has no SDL binding");
         GLuint texture = 0;
         glGenTextures(1, &texture);
         glBindTexture(GL_TEXTURE_2D, texture);
         const unsigned char color[] = {0, 255, 0, 255};
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, color);
         study::platform::sdl::DestroyIOSSharedGLContext(shared);
-        require(study::platform::sdl::MakeIOSGLContextCurrent(context), "restore drawable context");
+        require(SDL_GL_MakeCurrent(window, context), "restore drawable context");
         require(glIsTexture(texture), "E-mote textures shared with drawable");
         glDeleteTextures(1, &texture);
         verifyPixel(true);
