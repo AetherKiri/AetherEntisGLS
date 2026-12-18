@@ -298,6 +298,28 @@ int main(int argc, char** argv) {
         Reject([&] { DiscoverGame(peGame,"uninstall.exe"); },"unexpected text");
         fs::remove(peGame/"translated.exe");
         fs::remove(peGame/"uninstall.exe");
+        const auto localized=root/"translated-pe";
+        Write(localized/"story.exe",Pe("<script src='original.csx'/>"));
+        Write(localized/"story_cht.exe",Pe("<script src='traditional.csx'/>"));
+        std::string translated="\xff\xfe";
+        const std::u16string xml16=u"<?xml version='1.0' encoding='UTF-8'?><script src='simple.csx'><display caption='简体'/></script>";
+        for (auto c : xml16) { translated.push_back(char(c)); translated.push_back(char(c>>8)); }
+        for (bool packed : {false,true}) {
+            const auto resource=packed ? Erisan(translated+std::string(2,'\0')) : translated;
+            Write(localized/"story_CHS.exe",Pe(resource));
+            const auto preferred=DiscoverGame(localized);
+            Require(preferred.entryScript=="simple.csx" && preferred.title==u8"简体",
+                    "localized PE resource wins with a UTF-16 BOM and a stale declaration");
+        }
+        Require(DiscoverGame(localized,"story.exe").entryScript=="original.csx","explicit launch overrides language");
+        Write(localized/"another.exe",Pe("<script src='other.csx'/>"));
+        Reject([&]{ DiscoverGame(localized); },"Multiple game executables");
+        fs::remove(localized/"another.exe");
+        translated.pop_back();
+        Write(localized/"story_CHS.exe",Pe(translated));
+        Require(DiscoverGame(localized).entryScript=="traditional.csx","truncated localized launcher falls back");
+        fs::remove(localized/"story_cht.exe");
+        Require(DiscoverGame(localized).entryScript=="original.csx","invalid translation keeps the base executable available");
         const auto nativeGame=root/"native-environment";
         Write(nativeGame/"engine.exe",Pe("<script><archive path='data.noa'/><display width='1280' height='720'/></script>"));
         Reject([&] { DiscoverGame(nativeGame); },"No Cotopha .csx entry script is declared in engine.exe:IDR_COTOMI");

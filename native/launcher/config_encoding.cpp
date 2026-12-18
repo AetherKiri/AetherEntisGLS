@@ -42,7 +42,7 @@ Declaration Encoding(const std::string& input) {
     return result;
 }
 }
-std::string DecodeConfigurationText(const std::string& input, std::size_t maximumBytes) {
+std::string DecodeConfigurationText(const std::string& input, std::size_t maximumBytes, bool executableResource) {
     if (input.size() > maximumBytes) throw ConfigError("XML exceeds the configured size limit");
     std::string text = input;
     bool utf16 = false, littleEndian = false;
@@ -67,7 +67,10 @@ std::string DecodeConfigurationText(const std::string& input, std::size_t maximu
     const auto declaration = Encoding(text);
     const auto& enc = declaration.encoding;
     if (utf16) {
-        if (!enc.empty() && enc != "utf-16" && enc != "utf-16le" && enc != "utf-16be")
+        // Some localized PE resources were transcoded to UTF-16 without
+        // changing their original UTF-8 declaration. Honor the BOM there.
+        if (!enc.empty() && enc != "utf-16" && enc != "utf-16le" && enc != "utf-16be" &&
+            !(executableResource && (enc == "utf-8" || enc == "utf8")))
             throw ConfigError("Conflicting XML encoding and UTF-16 BOM");
         if ((enc == "utf-16le" && !littleEndian) || (enc == "utf-16be" && littleEndian))
             throw ConfigError("Conflicting UTF-16 byte order and BOM");

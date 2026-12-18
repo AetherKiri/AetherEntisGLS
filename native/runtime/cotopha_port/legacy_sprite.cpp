@@ -1,5 +1,6 @@
 #include "compatibility/sdk/legacy/gls.h"
 #include "runtime/cotopha_port/legacy_sprite.h"
+#include "runtime/cotopha_port/legacy_button_notification.h"
 #include "runtime/cotopha_port/legacy_sprite_draw.h"
 #include "runtime/cotopha_port/legacy_sprite_callbacks.h"
 #include "runtime/cotopha_port/legacy_save_io.h"
@@ -308,6 +309,19 @@ ESLError ECSSprite::CallFunction(ECSContext &context, int index, ECSObjArray<ECS
         if ((error = context.GetArgumentAsStr(id, args, 1, nullptr))) return error;
         sprite_->SetID(id);
         return result();
+    }
+    if (named(L"GetButtonViewStyle")) {
+        if ((error = context.VerifyArgumentCount(args, 2))) return error;
+        ECSWideString id;
+        if ((error = context.GetArgumentAsStr(id, args, 1, nullptr))) return error;
+        using Button = SakuraGL::SGLSpriteButton;
+        auto* button = ESLTypeCast<Button>(Item(id));
+        if (!button) return result(-1);
+        // Query the image selected after the skin's fallback rules, including
+        // controls that reuse their normal image when disabled.
+        const auto status = Button::ValidStatusView(button->GetButtonStyle().maskStatus,
+                                                    button->GetButtonStatus());
+        return result(LegacyButtonStatus(status));
     }
     if (named(L"GetSpriteText") || named(L"SetSpriteText") || named(L"SetSpriteFontFace") ||
         named(L"SetSpriteImage") || named(L"IsButtonChecked") || named(L"CheckButton")) {
