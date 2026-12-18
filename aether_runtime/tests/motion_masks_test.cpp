@@ -1,6 +1,7 @@
 #include "extensions/emote/tjs_runtime/gles_render_manager.h"
 #include "extensions/emote/tjs_runtime/gles_scene_bridge.h"
 #include <SDL3/SDL.h>
+#include <algorithm>
 #include <cstdio>
 #include <stdexcept>
 
@@ -41,7 +42,17 @@ void run() {
         renderSceneItems(false, target,
             [target](bool, const tTVPRect&) { return motion::D3DTargetTexturePair_guess(target, target); },
             {0, 0, 8, 8}, [](Item& item) { return item.sourceState->texture; }, items, 0, 0);
-        return renderer.readTarget(target);
+        const auto pixels = renderer.readTarget(target);
+        std::vector<uint8_t> raw(pixels.size());
+        renderer.readTargetBottomUp(target, raw.data(), raw.size());
+        for (size_t y = 0; y < 8; ++y)
+            require(std::equal(raw.begin() + y*32, raw.begin() + (y+1)*32,
+                               pixels.begin() + (7-y)*32), "motion row orientation");
+        bool rejected = false;
+        try { renderer.readTargetBottomUp(target, raw.data(), raw.size()-1); }
+        catch (const std::runtime_error&) { rejected = true; }
+        require(rejected, "short pixel buffer");
+        return pixels;
     };
     auto pixels = render();
     auto alpha = [&](int x, int y) { return pixels[(y * 8 + x) * 4 + 3]; };

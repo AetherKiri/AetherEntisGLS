@@ -61,6 +61,7 @@ public:
 // Reads configuration, never executes the game's Windows executable. Selection:
 // explicitConfig, entis-launcher.xml, cotopha.xml, then one distinct valid EXE IDR_COTOMI
 // (including intact PEs in its overlay), then verified script.noa/script.csx.
+// For matching EXE stems, prefer Simplified Chinese, then Traditional, then the base.
 // explicitConfig may name XML or an EXE inside gameDir. This discovers legacy
 // Cotopha .csx and positively identified native WitchWizard xscript applications.
 // Safe before SDK/SDL initialization; uses the SDK's standalone ERISAN decoder

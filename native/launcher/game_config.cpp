@@ -344,15 +344,27 @@ public:
         return count;
     }
 };
+bool Utf16Bom(const uint8_t* bytes, size_t size) {
+    return size >= 2 && ((bytes[0] == 0xff && bytes[1] == 0xfe) ||
+                        (bytes[0] == 0xfe && bytes[1] == 0xff));
+}
+std::string ResourceText(std::string text) {
+    // Windows resources may include a terminator. Removing individual zero
+    // bytes from UTF-16LE also removes half of the last XML character.
+    if (Utf16Bom(reinterpret_cast<const uint8_t*>(text.data()), text.size())) {
+        while (text.size() >= 4 && text.size() % 2 == 0 &&
+               !text.back() && !text[text.size()-2]) text.resize(text.size()-2);
+    } else {
+        while (!text.empty() && !text.back()) text.pop_back();
+    }
+    return DecodeConfigurationText(text, maxXml, true);
+}
 std::string DecodeConfig(const std::vector<uint8_t>& bytes) {
     if (bytes.empty()) throw ConfigError("Empty IDR_COTOMI resource");
     std::size_t p = bytes.size() >= 3 && bytes[0] == 0xef && bytes[1] == 0xbb && bytes[2] == 0xbf ? 3 : 0;
     while (p < bytes.size() && std::isspace(bytes[p])) ++p;
-    if (p < bytes.size() && bytes[p] == '<') {
-        std::string output(bytes.begin(),bytes.end());
-        while(!output.empty() && output.back()=='\0') output.pop_back();
-        return output;
-    }
+    if ((p < bytes.size() && bytes[p] == '<') || Utf16Bom(bytes.data(), bytes.size()))
+        return ResourceText(std::string(bytes.begin(), bytes.end()));
     MemoryInput input(bytes);
     ERISA::SGLDecodeBitStream bits(0x4000);
     bits.AttachInputStream(&input);
@@ -366,9 +378,7 @@ std::string DecodeConfig(const std::vector<uint8_t>& bytes) {
         output.append(block.data(), got);
     }
     if (output.empty() || output.size() > maxXml) throw ConfigError("Invalid or oversized ERISAN IDR_COTOMI resource");
-    // Native Windows resources sometimes include their string terminator.
-    while (!output.empty() && output.back() == '\0') output.pop_back();
-    return output;
+    return ResourceText(std::move(output));
 }
 
 // PE32 and PE32+ resource reader. All offsets are checked against file-backed
@@ -772,9 +782,40 @@ GameLaunchConfig DiscoverGame(const fs::path& gameDir, const fs::path& explicitC
     std::optional<GameLaunchConfig> result;
     std::string selectedXml;
     std::vector<fs::path> distinctLaunchers;
+    // Resolve translated launchers only within the same basename. A broken
+    // translation must leave a valid original available for discovery.
+    std::set<std::string> stems;
+    for (const auto& candidate : candidates) stems.insert(Lower(candidate.first.stem().u8string()));
+    const auto launcher = [&](const fs::path& path) {
+        const auto stem = Lower(path.stem().u8string());
+        static const std::pair<const char*, int> suffixes[] = {
+            {"_chs", 2}, {"-chs", 2}, {".chs", 2}, {"_zh-cn", 2}, {"_zh_cn", 2},
+            {"_cn", 2}, {"-cn", 2}, {u8"简体中文", 2}, {u8"汉化版", 2},
+            {"_cht", 1}, {"-cht", 1}, {".cht", 1}, {"_zh-tw", 1}, {"_zh_tw", 1}, {u8"繁體中文", 1}
+        };
+        for (const auto& [suffix, rank] : suffixes) {
+            const auto length = std::strlen(suffix);
+            if (stem.size() > length && stem.compare(stem.size()-length, length, suffix) == 0)
+                return std::make_pair(stem.substr(0, stem.size()-length), rank);
+        }
+        // Some patches append CN directly. Only strip an unseparated
+        // suffix when the matching base launcher actually exists.
+        if (stem.size() > 2 && stem.compare(stem.size()-2, 2, "cn") == 0) {
+            auto base = stem.substr(0, stem.size()-2);
+            if (stems.count(base)) return std::make_pair(base, 2);
+        }
+        return std::make_pair(stem, 0);
+    };
+    std::stable_sort(candidates.begin(), candidates.end(), [&](const auto& a, const auto& b) {
+        return launcher(a.first).second > launcher(b.first).second;
+    });
+    std::map<std::string, int> best;
     for (const auto& candidate : candidates) {
+        const auto [stem, rank] = launcher(candidate.first);
+        if (rank < best[stem]) continue;
         try {
             auto config = fromExecutable(candidate.first, candidate.second);
+            best[stem] = rank;
             const auto xml = DecodeConfig(candidate.second.front().bytes);
             if (!result) {
                 selectedXml = xml;

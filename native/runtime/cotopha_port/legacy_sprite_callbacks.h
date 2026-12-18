@@ -37,8 +37,8 @@ public:
     bool GetPaintParam(SakuraGL::SGLPaintParam& paint, SakuraGL::SGLAffine& affine,
         const SakuraGL::SGLSprite::Virtual3DParam* view=nullptr,
         SakuraGL::SGLSprite::Stereo3DView stereo=SakuraGL::SGLSprite::s3dMonoview) const override {
-        double focal = 0; bool fixed = false;
-        if (!GetLegacySpriteZScale(this, focal, fixed)) return Base::GetPaintParam(paint, affine, view, stereo);
+        double focal = 0; bool fixed = false, spriteFocal = false;
+        if (!GetLegacySpriteZScale(this, focal, fixed, &spriteFocal)) return Base::GetPaintParam(paint, affine, view, stereo);
         SakuraGL::SGLSprite::Virtual3DParam defaultView;
         if (!view) if (auto* parent = Base::GetParent()) {
             view = parent->GetVirtual3DParam();
@@ -53,7 +53,7 @@ public:
         auto param = Base::GetParameter();
         LegacySpriteCamera camera;
         GetLegacySpriteCamera(Base::GetParent(), camera);
-        if (!ProjectLegacySprite(param, focal, fixed, view, &camera)) return false;
+        if (!ProjectLegacySprite(param, focal, fixed, view, &camera, spriteFocal)) return false;
         paint.SetAffine(affine, param.vDst.x, param.vDst.y,
             param.vCenter.x + this->m_vImageCenter.x, param.vCenter.y + this->m_vImageCenter.y,
             param.vZoom.x, param.vZoom.y, param.zAngle, param.xyCross);

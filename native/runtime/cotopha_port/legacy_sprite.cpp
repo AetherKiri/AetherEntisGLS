@@ -1,5 +1,6 @@
 #include "compatibility/sdk/legacy/gls.h"
 #include "runtime/cotopha_port/legacy_sprite.h"
+#include "runtime/cotopha_port/legacy_button_notification.h"
 #include "runtime/cotopha_port/legacy_sprite_draw.h"
 #include "runtime/cotopha_port/legacy_sprite_callbacks.h"
 #include "runtime/cotopha_port/legacy_save_io.h"
@@ -7,6 +8,7 @@
 #include <sakuraglx/sprite/sglx_sprite_button.h>
 #include <algorithm>
 #include "platform/log.h"
+#include <cmath>
 #include <cwchar>
 #include <map>
 
@@ -29,10 +31,13 @@ bool LegacySpriteDynamicModeEnabled(const SakuraGL::SGLSprite* native) {
     const auto found=owners.find(const_cast<SakuraGL::SGLSprite*>(native));
     return found!=owners.end()&&found->second->IsLegacyDynamicModeEnabled();
 }
-bool GetLegacySpriteZScale(const SakuraGL::SGLSprite* native, double& focal, bool& fixed) {
+bool GetLegacySpriteZScale(const SakuraGL::SGLSprite* native, double& focal, bool& fixed, bool* spriteFocal) {
     GraphicsLock lock;
     const auto found = owners.find(const_cast<SakuraGL::SGLSprite*>(native));
-    return found != owners.end() && ReadLegacySpriteZScale(*found->second, focal, fixed);
+    bool useSpriteFocal = false;
+    if (found == owners.end() || !ReadLegacySpriteZScale(*found->second, focal, fixed, useSpriteFocal)) return false;
+    if (spriteFocal) *spriteFocal = useSpriteFocal;
+    return true;
 }
 void VisitLegacySprites(void (*visitor)(const SakuraGL::SGLSprite&, void*), void* user) {
     GraphicsLock lock;
@@ -309,6 +314,19 @@ ESLError ECSSprite::CallFunction(ECSContext &context, int index, ECSObjArray<ECS
         sprite_->SetID(id);
         return result();
     }
+    if (named(L"GetButtonViewStyle")) {
+        if ((error = context.VerifyArgumentCount(args, 2))) return error;
+        ECSWideString id;
+        if ((error = context.GetArgumentAsStr(id, args, 1, nullptr))) return error;
+        using Button = SakuraGL::SGLSpriteButton;
+        auto* button = ESLTypeCast<Button>(Item(id));
+        if (!button) return result(-1);
+        // Query the image selected after the skin's fallback rules, including
+        // controls that reuse their normal image when disabled.
+        const auto status = Button::ValidStatusView(button->GetButtonStyle().maskStatus,
+                                                    button->GetButtonStatus());
+        return result(LegacyButtonStatus(status));
+    }
     if (named(L"GetSpriteText") || named(L"SetSpriteText") || named(L"SetSpriteFontFace") ||
         named(L"SetSpriteImage") || named(L"IsButtonChecked") || named(L"CheckButton")) {
         const bool query = named(L"GetSpriteText") || named(L"IsButtonChecked");
@@ -368,8 +386,10 @@ ESLError ECSSprite::CallFunction(ECSContext &context, int index, ECSObjArray<ECS
         }
         auto *point = context.CreateUserStructure(L"Point");
         if (!point) return ESLErrorMsg("Missing Point class");
-        point->SetMemberAsInt(L"x", static_cast<INT64>(sprite_->GetPosition().x));
-        point->SetMemberAsInt(L"y", static_cast<INT64>(sprite_->GetPosition().y));
+        const auto unit = LegacySpritePositionUnit(*this);
+        const auto position = sprite_->GetPosition();
+        point->SetMemberAsInt(L"x", unit == 1 ? static_cast<INT64>(position.x) : std::llround(position.x * unit));
+        point->SetMemberAsInt(L"y", unit == 1 ? static_cast<INT64>(position.y) : std::llround(position.y * unit));
         return context.PushObject(*point);
     }
     if (named(L"SetVisible")) {
@@ -384,7 +404,8 @@ ESLError ECSSprite::CallFunction(ECSContext &context, int index, ECSObjArray<ECS
         int x, y;
         if ((error = context.GetArgumentAsInt(x, args, 1, 0)) ||
             (error = context.GetArgumentAsInt(y, args, 2, 0))) return error;
-        sprite_->SetPosition(x, y);
+        const auto unit = LegacySpritePositionUnit(*this);
+        sprite_->SetPosition(x / unit, y / unit);
         return result();
     }
     if (named(L"GetTransparency") || named(L"GetPriority") || named(L"IsEnabled")) {

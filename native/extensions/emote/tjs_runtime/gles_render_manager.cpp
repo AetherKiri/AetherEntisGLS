@@ -121,10 +121,17 @@ void GlesRenderManager::OperateTriangles(iTVPRenderMethod *method,int triangles,
     glVertexAttribPointer(1,2,GL_FLOAT,GL_FALSE,sizeof(vertices[0]),reinterpret_cast<const void *>(2*sizeof(float)));
     markTextureGpuWritten(target);glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(vertices.size()));check("draw motion triangles");recordDraw();
 }
-std::vector<uint8_t> GlesRenderManager::readTarget(iTVPTexture2D *target) {
-    SetRenderTarget(target);std::vector<uint8_t> pixels(static_cast<size_t>(state_->width)*state_->height*4),out(pixels.size());
+void GlesRenderManager::readTargetBottomUp(iTVPTexture2D *target,void *pixels,size_t capacity) {
+    SetRenderTarget(target);
+    if(!pixels || capacity < size_t(state_->width)*state_->height*4)
+        throw std::runtime_error("motion pixel output buffer invalid");
     GLint alignment;glGetIntegerv(GL_PACK_ALIGNMENT,&alignment);glPixelStorei(GL_PACK_ALIGNMENT,1);
-    glReadPixels(0,0,state_->width,state_->height,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());glPixelStorei(GL_PACK_ALIGNMENT,alignment);check("read motion target");
+    glReadPixels(0,0,state_->width,state_->height,GL_RGBA,GL_UNSIGNED_BYTE,pixels);glPixelStorei(GL_PACK_ALIGNMENT,alignment);check("read motion target");
+}
+std::vector<uint8_t> GlesRenderManager::readTarget(iTVPTexture2D *target) {
+    if(!target)throw std::runtime_error("null GLES render target");
+    std::vector<uint8_t> pixels(size_t(target->GetWidth())*target->GetHeight()*4),out(pixels.size());
+    readTargetBottomUp(target,pixels.data(),pixels.size());
     const size_t pitch=state_->width*4;for(int y=0;y<state_->height;++y)std::copy_n(pixels.data()+size_t(state_->height-1-y)*pitch,pitch,out.data()+size_t(y)*pitch);
     return out;
 }

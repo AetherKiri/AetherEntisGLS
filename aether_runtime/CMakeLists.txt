@@ -149,6 +149,7 @@ if(AETHERKIRI_BUILD_ENTISGLS_TESTS)
     target_link_libraries(aether_entisgls_motion_timeline_test PRIVATE motion_apk_runtime)
     add_test(NAME entisgls-motion-timelines COMMAND aether_entisgls_motion_timeline_test)
     add_test(NAME entisgls-emote-save-abi COMMAND legacy_emote_api_test)
+    add_test(NAME entisgls-early-images COMMAND legacy_headerless_test)
     add_test(NAME entisgls-atlas-projection COMMAND motion_atlas_projection_test)
     add_test(NAME entisgls-psb-key-resolver COMMAND psb_key_resolver_test)
     add_test(NAME entisgls-psb-key-settings COMMAND psb_key_settings_test "${CMAKE_CURRENT_BINARY_DIR}/key-fixtures")
@@ -169,6 +170,6 @@ if(AETHERKIRI_BUILD_ENTISGLS_TESTS)
     add_custom_target(aether_entisgls_tests ALL DEPENDS launcher_config_test molebox_resources_test legacy_speech_test aether_entisgls_witch_test
         aether_entisgls_adaptation_test aether_entisgls_provider_test aether_entisgls_storage_test
         legacy_setup_fonts_test launcher_fonts_test aether_entisgls_motion_masks_test aether_entisgls_motion_timeline_test legacy_emote_api_test motion_atlas_projection_test
-        psb_key_resolver_test psb_key_settings_test game_save_directory_test legacy_atomic_path_test
+        legacy_headerless_test psb_key_resolver_test psb_key_settings_test game_save_directory_test legacy_atomic_path_test
         sdl_system_test mobile_orientation_test make_csx_fixture)
 endif()

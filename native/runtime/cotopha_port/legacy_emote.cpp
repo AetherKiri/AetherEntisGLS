@@ -3,6 +3,7 @@
 #include "runtime/cotopha_port/legacy_motion_graphics.h"
 #include "runtime/cotopha_port/legacy_sprite_callbacks.h"
 #include "runtime/cotopha_port/legacy_audio_player.h"
+#include "runtime/cotopha_port/legacy_voice_curve.h"
 #include "runtime/cotopha_port/legacy_save_io.h"
 #include <sakuraglx/sprite/sglx_sprite_formed.h>
 #include "extensions/emote/tjs_runtime/motion_apk_runtime.h"
@@ -11,8 +12,10 @@
 #include "extensions/emote/psb/psb_key_runtime.h"
 #if defined(STUDYSTEADY_PLATFORM_SDL3)
 #include "platform/sdl/main_thread.h"
+#include "platform/sdl/presentation.h"
 #endif
 #include <thread>
+#include <utility>
 #include <mutex>
 #include <condition_variable>
 #include <chrono>
@@ -467,17 +470,22 @@ ESLError ECSEmoteSprite::Release() {
 }
 void ECSEmoteSprite::ReleaseMotionPlayer() {
     MotionGraphicsGuard guard;
+    // Call() can drop the SDK locks while the SDL thread destroys the actor.
+    // Unpublish all three handles together, before a timer or draw can run
+    // against a destroyed actor. Keep its owner alive through both requests.
+    const auto service = std::move(service_);
+    const auto player = std::exchange(player_, 0);
+    const auto project = std::exchange(project_, 0);
     NativeSprite().AttachImage(nullptr);
     m_image.reset();
-    if (service_ && player_) service_->Call([this](StudyMotionRuntime* r) { return study_motion_destroy_player(r, player_); });
-    player_ = 0;
-    if (service_) service_->Unload(project_);
-    project_ = 0; service_.reset();
     playerPath_.clear(); renderFailed_ = false;
     motionTraceFrames_ = 0;
     motionTraceAdvances_ = 0;
     framePixels_.clear();
     device_.SetReference(nullptr, nullptr);
+    if (service && player)
+        service->Call([player](StudyMotionRuntime* r) { return study_motion_destroy_player(r, player); });
+    if (service) service->Unload(project);
 }
 ESLError ECSEmoteSprite::OpenPlayer(ECSContext& context, ECSEmoteDevice& device, const wchar_t* path) {
     const auto started = std::chrono::steady_clock::now();
@@ -609,7 +617,6 @@ ESLError ECSEmoteSprite::CallFunction(ECSContext& context, int index, ECSObjArra
         if (!player_ || !service_) return result();
         return result(service_->Call([&](StudyMotionRuntime* r) { return study_motion_skip(r, player_); }) ? 0 : eslErrGeneral);
     }
-    if (!player_ || !service_) return ESLErrorMsg("EmoteSprite has no loaded Player");
     if (method >= 5 && method <= 7) {
         if ((error = count(2, method == 5 ? 3 : 2))) return error;
         ECSWideString value;
@@ -623,16 +630,27 @@ ESLError ECSEmoteSprite::CallFunction(ECSContext& context, int index, ECSObjArra
         }
         const auto name = MotionUTF8(value);
         if (method == 6) { timelineQueue_.push_back(name); return result(); }
+        // PlayTimeline and IsPlayingTimeline can race a scene's ReleasePlayer.
+        // Native Play is inert and IsPlaying returns false without a player.
+        if (!player_ || !service_) return result();
+        const auto service = service_;
+        const auto player = player_;
         if (method == 7) {
             int playing = 0;
-            if (!service_->Call([&](StudyMotionRuntime* r) { return study_motion_is_timeline_playing(r, player_, name.c_str(), &playing); }))
+            const auto success = service->Call([&](StudyMotionRuntime* r) {
+                return study_motion_is_timeline_playing(r, player, name.c_str(), &playing);
+            });
+            if (player != player_ || service != service_) return result();
+            if (!success)
                 return ESLErrorMsg("EmoteSprite timeline query failed");
             return result(playing ? -1 : 0);
         }
-        const bool success = service_->Call([&](StudyMotionRuntime* r) {
-            return study_motion_stop_timeline(r, player_, "") && study_motion_play_timeline(r, player_, name.c_str(), 1) &&
-                (physicsAnimation_ || study_motion_skip(r, player_));
+        const auto animate = physicsAnimation_;
+        const bool success = service->Call([&](StudyMotionRuntime* r) {
+            return study_motion_stop_timeline(r, player, "") && study_motion_play_timeline(r, player, name.c_str(), 1) &&
+                (animate || study_motion_skip(r, player));
         });
+        if (player != player_ || service != service_) return result();
         if (success) { timeline_ = name; timelineQueue_.clear(); renderFailed_ = false; if (!physicsAnimation_) pendingPhysicsDraw_ = true; }
         return result(success ? 0 : eslErrGeneral);
     }
@@ -643,40 +661,27 @@ ESLError ECSEmoteSprite::CallFunction(ECSContext& context, int index, ECSObjArra
     if ((error = context.GetArgumentAsStr(variable, args, 2, nullptr)) ||
         (error = context.GetArgumentAsReal(gain, args, 3, 5))) return error;
     if (!std::isfinite(gain)) return eslErrInvalidParam;
+    // A detached voice or one without analysable PCM disables lip sync, not
+    // the dialogue. Clear the previous curve even if cloning/decoding fails.
+    if (voiceWasPlaying_ && player_ && service_)
+        service_->Call([&](StudyMotionRuntime* r) {
+            return study_motion_set_variable(r, player_, voiceVariable_.c_str(), 0, 0, 0);
+        });
+    voice_.SetReference(nullptr, &context);
+    voiceCurve_.clear();
+    voiceSamplesPerFrame_ = 0;
+    voiceWasPlaying_ = false;
     if (resource && resource->GetSound()) {
         // An independent decoder leaves the live playback cursor untouched.
         std::unique_ptr<SakuraGL::SGLAudioPlayerInterface> clone(resource->GetSound()->ClonePlayer());
-        if (!clone) return result(eslErrGeneral);
+        if (!clone) return result();
         clone->Stop();
         ECSAudioPlayer::PCM pcm;
-        if ((error = ECSAudioPlayer::Decode(*clone, pcm))) return result(error);
-        if (pcm.format.format != SakuraGL::formatSoundLinearPCM || pcm.format.bitsPerSample != 16 ||
-            pcm.format.channels != 1 || pcm.format.frequency == 0)
-            return ESLErrorMsg("Emote voice analysis currently requires mono 16-bit PCM");
-        const uint32_t chunk = (pcm.format.frequency + 59) / 60;
-        const size_t samples = pcm.data.size() / 2;
-        std::vector<double> curve;
-        curve.reserve((samples + chunk - 1) / chunk);
-        int previous = 0;
-        double maximum = 0;
-        for (size_t first = 0; first < samples; first += chunk) {
-            const auto end = std::min(samples, first + chunk);
-            double sum = 0;
-            for (size_t i = first; i < end; ++i) {
-                const int sample = int16_t(uint16_t(pcm.data[2*i]) | uint16_t(pcm.data[2*i+1]) << 8);
-                sum += std::abs(sample - previous); previous = sample;
-            }
-            const double amplitude = std::pow(sum / (end - first), .25);
-            curve.push_back(amplitude); maximum = std::max(maximum, amplitude);
-        }
-        if (maximum > 0) for (auto& value : curve) value /= maximum;
-        voiceCurve_ = std::move(curve); voiceSamplesPerFrame_ = chunk;
+        if (ECSAudioPlayer::Decode(*clone, pcm)) return result();
+        voiceCurve_ = study::motion::VoiceCurve(pcm.format, pcm.data);
+        if (voiceCurve_.empty()) return result();
+        voiceSamplesPerFrame_ = (uint64_t(pcm.format.frequency) + 59) / 60;
         voice_.SetReference(resource, &context); voiceVariable_ = MotionUTF8(variable); voiceGain_ = gain;
-        voiceWasPlaying_ = false;
-    } else {
-        if (ECSObject::GetEntity(args.GetAt(1)) && !resource)
-            return ESLErrorMsg("AttachVoiceSync requires a Resource or null");
-        voice_.SetReference(nullptr, &context); voiceCurve_.clear(); voiceWasPlaying_ = false;
     }
     return result();
 }
@@ -854,13 +859,15 @@ void ECSEmoteSprite::DrawMotion() {
     framePixels_.resize(size_t(width_) * height_ * 4);
     const double transform[] = {1, 0, 0, 1, width_ * .5, height_ * .5};
     const bool success = service_->Call([&](StudyMotionRuntime* r) {
-        StudyMotionFrame frame{};
-        const bool ok = study_motion_render_player(r, player_, width_, height_, transform, &frame)
-            && study_motion_read_pixels(r, player_, framePixels_.data(), framePixels_.size());
+        const bool ok = study_motion_render_pixels(r, player_, width_, height_, transform,
+                                                    framePixels_.data(), framePixels_.size());
         if (!ok) study::platform::LogPrint(study::platform::LogPriority::Error, "StudySteady", "EmoteSprite draw: %s", study_motion_last_error(r));
         return ok;
     });
     if (!success) { renderFailed_ = true; return; }
+#if defined(STUDYSTEADY_PLATFORM_SDL3)
+    study::platform::sdl::frameActivity.motion = true;
+#endif
     if(tracePixels) {
         uint32_t hash=2166136261u;size_t alpha=0;
         for(size_t i=0;i<framePixels_.size();++i){hash=(hash^framePixels_[i])*16777619u;if((i&3)==3&&framePixels_[i])++alpha;}
@@ -879,8 +886,9 @@ void ECSEmoteSprite::DrawMotion() {
     }
     auto* output = m_image->LockBuffer(info, SakuraGL::SGLImageObject::lockWrite);
     if (!output) { renderFailed_ = true; return; }
+    const size_t stride = size_t(width_) * 4;
     for (uint32_t y = 0; y < height_; ++y)
-        std::memcpy(output + y * info.pitchLine, framePixels_.data() + size_t(y) * width_ * 4, size_t(width_) * 4);
+        std::memcpy(output + y * info.pitchLine, framePixels_.data() + (height_ - 1 - y) * stride, stride);
     m_image->UnlockBuffer(SakuraGL::SGLImageObject::lockWrite);
     NativeSprite().NotifyUpdate();
 }

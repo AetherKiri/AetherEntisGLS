@@ -16,9 +16,10 @@ void ResetLegacySpriteDrawState(ECSSprite &,bool preserveTone=false);
 ESLError AttachLegacySpriteAnimation(ECSSprite&, SakuraGL::SGLImageObject&);
 bool CheckLegacySpriteDraw();
 bool LegacyEffectAnimationEnabled();
-bool ReadLegacySpriteZScale(ECSSprite&, double& focal, bool& fixed);
+bool ReadLegacySpriteZScale(ECSSprite&, double& focal, bool& fixed, bool& spriteFocal);
+double LegacySpritePositionUnit(ECSSprite&);
 ESLError SaveLegacySpriteVisual(ESLFileObject&,ECSSprite&);
-ESLError LoadLegacySpriteVisual(ESLFileObject&,ECSSprite&);
+ESLError LoadLegacySpriteVisual(ESLFileObject&,ECSSprite&, const ECSContext* = nullptr);
 ESLError SaveLegacySpriteAnimation(ESLFileObject&,ECSSprite&);
 ESLError LoadLegacySpriteAnimation(ESLFileObject&,ECSSprite&);
 ESLError CommitLegacySpriteDrawing(ECSContext&,ECSSprite&,ECSResource* source,int frame,

@@ -136,6 +136,8 @@ int study_motion_player_bounds(StudyMotionRuntime *runtime,uint64_t player_id,do
 // The published texture is synchronized before return and stays owned by this
 // player until its next size change or destruction. Requires GLES capability.
 int study_motion_render_player(StudyMotionRuntime *runtime,uint64_t player_id,uint32_t width,uint32_t height,const double *affine6,StudyMotionFrame *frame);
+// Render directly into a reusable bottom-up RGBA8 buffer. No texture is exported.
+int study_motion_render_pixels(StudyMotionRuntime *runtime,uint64_t player_id,uint32_t width,uint32_t height,const double *affine6,void *rgba,size_t capacity);
 // Optional premultiplied RGBA8 fallback; rows start at top, pitch=width*4.
 int study_motion_read_pixels(StudyMotionRuntime *runtime,uint64_t player_id,void *rgba,size_t capacity);
 #ifdef __cplusplus

@@ -1,6 +1,7 @@
 // Synthetic VM declarations and memory files only; no PSB, DLL, game, or GL context.
 #include "compatibility/sdk/legacy/gls.h"
 #include "runtime/cotopha_port/legacy_emote.h"
+#include "runtime/cotopha_port/legacy_voice_curve.h"
 #include "runtime/cotopha_port/legacy_sprite_callbacks.h"
 #include "platform/sdl/system.h"
 #include <SDL3/SDL.h>
@@ -152,6 +153,40 @@ void Run() {
     int unknown=-1;Require(actor.GetFunction(newAbi.context,unknown,L"MissingEmoteMethod")!=eslErrSuccess,
                            "unknown native method was accepted");
     auto& context=newAbi.context;
+    {
+        ECSEmoteSprite released;
+        Require(Invoke(context,released,L"ReleasePlayer")==0,"release failed");
+        Require(Invoke(context,released,L"PlayTimeline",{new ECSString(L"idle")})==0,
+                "a late PlayTimeline after release raised a script exception");
+        Require(Invoke(context,released,L"IsPlayingTimeline",{new ECSString(L"idle")})==0,
+                "a released player must not block a timeline wait");
+        Require(Invoke(context,released,L"PostTimeline",{new ECSString(L"next")})==0,
+                "a queued timeline requires no active player");
+        Require(Invoke(context,released,L"AttachVoiceSync",
+            {new ECSInteger(0),new ECSString(L"mouth"),new ECSReal(5)})==0,
+            "a voice detach during a scene change should be harmless");
+        Reject(context,released,L"PlayTimeline");
+        Reject(context,released,L"IsPlayingTimeline");
+        Reject(context,released,L"AttachVoiceSync");
+    }
+    {
+        SakuraGL::SGLSoundFormat format;
+        format.frequency=120; format.channels=1; format.bitsPerSample=16;
+        const auto mono=study::motion::VoiceCurve(format,{0,0, 0,64, 0,64, 0,64, 0,0});
+        Require(mono.size()==3 && mono[0]>0 && mono[1]==0 && mono[2]==1,
+                "voice analysis must include the last partial 60 Hz window");
+        format.channels=2;
+        Require(study::motion::VoiceCurve(format,{0,0,0,0, 0,64,0,64, 0,64,0,64,
+            0,64,0,64, 0,0,0,0})==mono,"stereo channel count changed lip-sync timing");
+        Require(study::motion::VoiceCurve(format,{0,64,0,192})==std::vector<double>{0},
+                "opposite channels should cancel before voice analysis");
+        Require(study::motion::VoiceCurve(format,{0,0,0}).empty(),"incomplete sample frame");
+        format.format=SakuraGL::formatSoundIEEEFloat; format.bitsPerSample=32;
+        const float clip[]={0,0,.5f,.5f,.5f,.5f,.5f,.5f,0,0};
+        Bytes raw(sizeof(clip));
+        std::memcpy(raw.data(),clip,sizeof(clip));
+        Require(study::motion::VoiceCurve(format,raw)==mono,"float voice was not converted to mono");
+    }
     Require(Invoke(context,actor,L"SetScreenSize",{new ECSInteger(320),new ECSInteger(240)})==0,"screen configuration failed");
     Require(Invoke(context,actor,L"SetScale",{new ECSReal(.75)})==0,"scale configuration without Player failed");
     Require(Invoke(context,actor,L"SetCoord",{new ECSReal(12.5),new ECSReal(-7)})==0,"coordinate configuration failed");
