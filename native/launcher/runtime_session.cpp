@@ -19,6 +19,7 @@
 #include "../../tests/probes/cotopha/legacy_primary_context_probe.h"
 #endif
 #include "runtime/cotopha_port/legacy_window.h"
+#include "runtime/cotopha_port/legacy_thread.h"
 #include "runtime/cotopha_port/legacy_sprite_draw.h"
 #include "runtime/cotopha_port/legacy_sprite_dynamic.h"
 #include "runtime/cotopha_port/legacy_sprite_callbacks.h"
@@ -329,6 +330,7 @@ int RunLegacyGame(const wchar_t *arguments, const entis::launcher::GameLaunchCon
         if (error) LogError("main", error, &context);
         else study::platform::LogPrint(study::platform::LogPriority::Info, "StudySteady", "Legacy main returned without uncaught error (ip=0x%08x)", context.m_ip);
     }
+    if (context.cancelled || error) ECSThread::StopForShutdown(context);
     ShutdownLegacySpriteCallbacksForImage(image);
     context.ReleaseContext(true);
     return error ? 6 : 0;

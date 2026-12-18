@@ -320,6 +320,11 @@ int main(int argc, char** argv) {
         Require(DiscoverGame(localized).entryScript=="traditional.csx","truncated localized launcher falls back");
         fs::remove(localized/"story_cht.exe");
         Require(DiscoverGame(localized).entryScript=="original.csx","invalid translation keeps the base executable available");
+        Write(localized/"StoryCN.exe",Pe("<script src='simplified.csx'/>"));
+        Require(DiscoverGame(localized).entryScript=="simplified.csx","direct CN suffix matches base case-insensitively");
+        Require(DiscoverGame(localized,"story.exe").entryScript=="original.csx","explicit base still overrides CN");
+        Write(localized/"otherCN.exe",Pe("<script src='unrelated.csx'/>"));
+        Reject([&]{ DiscoverGame(localized); },"Multiple game executables");
         const auto nativeGame=root/"native-environment";
         Write(nativeGame/"engine.exe",Pe("<script><archive path='data.noa'/><display width='1280' height='720'/></script>"));
         Reject([&] { DiscoverGame(nativeGame); },"No Cotopha .csx entry script is declared in engine.exe:IDR_COTOMI");

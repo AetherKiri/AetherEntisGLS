@@ -784,7 +784,9 @@ GameLaunchConfig DiscoverGame(const fs::path& gameDir, const fs::path& explicitC
     std::vector<fs::path> distinctLaunchers;
     // Resolve translated launchers only within the same basename. A broken
     // translation must leave a valid original available for discovery.
-    const auto launcher = [](const fs::path& path) {
+    std::set<std::string> stems;
+    for (const auto& candidate : candidates) stems.insert(Lower(candidate.first.stem().u8string()));
+    const auto launcher = [&](const fs::path& path) {
         const auto stem = Lower(path.stem().u8string());
         static const std::pair<const char*, int> suffixes[] = {
             {"_chs", 2}, {"-chs", 2}, {".chs", 2}, {"_zh-cn", 2}, {"_zh_cn", 2},
@@ -795,6 +797,12 @@ GameLaunchConfig DiscoverGame(const fs::path& gameDir, const fs::path& explicitC
             const auto length = std::strlen(suffix);
             if (stem.size() > length && stem.compare(stem.size()-length, length, suffix) == 0)
                 return std::make_pair(stem.substr(0, stem.size()-length), rank);
+        }
+        // Some patches append CN directly. Only strip an unseparated
+        // suffix when the matching base launcher actually exists.
+        if (stem.size() > 2 && stem.compare(stem.size()-2, 2, "cn") == 0) {
+            auto base = stem.substr(0, stem.size()-2);
+            if (stems.count(base)) return std::make_pair(base, 2);
         }
         return std::make_pair(stem, 0);
     };

@@ -3,6 +3,7 @@
 #include "platform/sdl/system.h"
 #include "runtime/cotopha_port/legacy_skin_manager.h"
 #include "runtime/cotopha_port/legacy_sprite.h"
+#include "runtime/cotopha_port/legacy_thread.h"
 #include <sakuraglx/sprite/sglx_sprite_button.h>
 #include <SDL3/SDL.h>
 #include <chrono>
@@ -20,7 +21,7 @@ void Require(bool value, const char* message) {
 }
 class Fixture final : public ECSExecutionImage {
 public:
-    DWORD memberAddress, literalFunction, literalOffset;
+    DWORD memberAddress, literalFunction, literalOffset, loopAddress;
     Fixture() {
         std::vector<uint8_t> code{0xff}; // Entry must be resolved by name, not zero.
         auto byte = [&](uint8_t b) { code.push_back(b); };
@@ -55,6 +56,8 @@ public:
         byte(2); byte(2); byte(6); text("volume");
         byte(2); byte(4); byte(4); word(1); // later shared constant
         byte(3); byte(255); byte(1); byte(9); byte(1);
+        loopAddress=DWORD(code.size());
+        byte(6);word(0xfffffffb); // cooperative backward jump until the host cancels
         std::memcpy(m_bufImage.PutBuffer(code.size()),code.data(),code.size());
         m_bufImage.Flush(code.size());
         m_pImage=static_cast<BYTE*>(m_bufImage.ModifyBuffer(0,code.size()));
@@ -145,6 +148,53 @@ void CheckButtonView(ECSContext& context) {
     button.SetButtonStyle(style);
     button.SetEnable(true); button.SetEnable(false);
     Require(query(L"btn")==4,"disabled view uses legacy numbering");
+}
+void CheckPointerFormats(const EMemoryFile& encoded) {
+    const auto* bytes=static_cast<const uint8_t*>(encoded.GetBuffer());
+    ECSExecutionImage image;
+    for(bool early : {true,false}) {
+        std::vector<uint8_t> out(bytes,bytes+64);
+        auto word=[&](uint32_t v){for(int i=0;i<4;++i)out.push_back(uint8_t(v>>(8*i)));};
+        auto text=[&](const char* s){
+            word(uint32_t(std::strlen(s)));
+            while(*s){out.push_back(*s++);out.push_back(0);}
+        };
+        auto record=[&](const char* name,auto fill){
+            out.insert(out.end(),name,name+8);
+            auto pos=out.size();word(0);word(0);fill();
+            for(int i=0;i<4;++i)out[pos+i]=uint8_t((out.size()-pos-8)>>(8*i));
+        };
+        record("header  ",[&]{
+            word(1);word(64);word(257);word(0);word(4096);word(4096);
+            word(0);word(UINT32_MAX);word(UINT32_MAX);
+        });
+        record("classinf",[&]{
+            word(1);text("File");
+            word(ECSTypeInfo::flagNativeObject);text("File");text("File");
+            word(0);word(0);word(0); // parents, casts and member variables
+            word(1);word(ECSTypeInfo::flagNativeObject);text("Read");text("File::Read");
+            word(0);word(csvtInteger);word(0);word(0);
+            word(2);word(0);word(csvtPointer);
+            if(!early){word(csvtObject);out.push_back(0);word(UINT32_MAX);}
+            word(0);word(csvtInteger);word(0);word(0);
+            text("File");word(1);
+            for(int i=0;i<9;++i)word(0);
+            word(0);
+        });
+        record("global  ",[&]{
+            word(2);text("value");word(csvtInteger64);
+            if(!early){word(UINT32_MAX);word(UINT32_MAX);}
+            word(37);word(0);
+            text("next");word(csvtInteger);word(42);word(0);
+        });
+        for(int i=0;i<8;++i)out[56+i]=uint8_t(uint64_t(out.size()-64)>>(8*i));
+        EMemoryFile file;
+        Require(!file.Create(out.size())&&file.Write(out.data(),out.size())==out.size(),"pointer fixture");
+        file.Seek(0,ESLFileObject::FromBegin);
+        Require(!image.ReadExecution(file),"decode method and globals in both pointer formats");
+        Require(image.UsesUntypedPointers()==early,"pointer format reset on image reuse");
+        Require(image.GetClassInfoAt(0)->GetFunctionCount()==1,"File method aligned");
+    }
 }
 void CheckCompact(const Fixture& fixture, const EMemoryFile& encoded) {
     // Build a two-word header and a shared constructor before its constant.
@@ -278,6 +328,7 @@ void Run() {
         Fixture fixture;
         EMemoryFile encoded;
         Require(!encoded.Create(4096) && !fixture.WriteExecution(encoded),"serialize synthetic fixture");
+        CheckPointerFormats(encoded);
         CheckCompact(fixture,encoded);
         const auto old=WithoutHeader(encoded);
         EMemoryFile legacy;
@@ -293,6 +344,17 @@ void Run() {
         ECSExecutionImage modern;
         Require(!modern.ReadExecution(encoded), "read modern fixture");
         Exercise(modern,fixture.memberAddress,false);
+        ECSContext parent;
+        Require(!parent.InitializeContext(&modern),"initialize worker test");
+        {
+            ECSThread first(parent),second(parent);
+            ECSObjArray<ECSObject> args;
+            Require(!first.BeginThread(fixture.loopAddress,args) && !second.BeginThread(fixture.loopAddress,args),
+                    "start concurrent script threads");
+            ECSThread::StopForShutdown(parent);
+            Require(!first.IsThreadRunning()&&!second.IsThreadRunning(),"drain threads before releasing globals");
+        }
+        parent.ReleaseContext(true);
         CheckNestedForms();
         std::puts("headerless entry and member semantics: PASS");
 }

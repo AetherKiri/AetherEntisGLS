@@ -7,6 +7,8 @@
 
 
 #include <gls.h>
+#include <chrono>
+#include <thread>
 #include "runtime/cotopha_port/legacy_thread.h"
 #include "runtime/cotopha_port/legacy_serialization.h"
 
@@ -243,18 +245,40 @@ ESLError ECSThread::BeginThread( ECSObject * pThreadProc )
 
 // 実行を強制終了させる
 //////////////////////////////////////////////////////////////////////////////
+void ECSThread::RequestAbort() {
+    std::lock_guard<std::recursive_mutex> guard(m_controlMutex);
+    m_abortRequested = true;
+    m_context.SetStatus(m_context.xsHalt);
+    m_context.AbortWatingEvent();
+}
+
+// Host cancellation can interrupt main before its script joins background
+// workers. Keep stack and globals alive until their final instructions finish.
+void ECSThread::StopForShutdown(ECSContext& context) {
+    for (;;) {
+        bool running = false;
+        ECotophaScript::Lock();
+        for (auto* worker = context.m_pThreadList; worker; worker = worker->m_pNextThread) {
+            if (worker->IsThreadRunning()) {
+                worker->RequestAbort();
+                running = true;
+            }
+        }
+        ECotophaScript::Unlock();
+        if (!running) return;
+        // Workers can need the script lock to exit. Never retain a linked
+        // list entry across the unlock as another worker may destroy it.
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
+
 ESLError ECSThread::AbortThread( DWORD dwTimeout )
 {
 	if ( LegacyThreadHost::Handle() == NULL )
 	{
 		return	eslErrSuccess ;
 	}
-	{
-		std::lock_guard<std::recursive_mutex> guard(m_controlMutex);
-		m_abortRequested = true;
-		m_context.SetStatus(m_context.xsHalt);
-		m_context.AbortWatingEvent();
-	}
+	RequestAbort();
 	if ( LegacyThreadHost::IsCurrentThread() )
 	{
 		return	eslErrPending ;

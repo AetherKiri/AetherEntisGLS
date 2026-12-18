@@ -42,6 +42,7 @@ protected:
 	ECSContext *	m_pPrimaryContext ;
 	std::recursive_mutex m_controlMutex;
 	bool m_abortRequested = false;
+	void RequestAbort();
 	class ThreadContext final : public ECSContext {
 	public:
 		explicit ThreadContext(ECSThread& owner) : m_owner(owner) {}
@@ -80,6 +81,7 @@ public:
 	ESLError BeginThread( ECSObject * pThreadProc ) ;
 	// 実行を強制終了させる
 	virtual ESLError AbortThread( DWORD dwTimeout = INFINITE ) ;
+	static void StopForShutdown(ECSContext& context);
 	// スレッドは実行中か？
 	bool IsThreadRunning( void ) const ;
 	DWORD GetSuspendCount() const { return __atomic_load_n(&m_dwSuspendCount, __ATOMIC_SEQ_CST); }

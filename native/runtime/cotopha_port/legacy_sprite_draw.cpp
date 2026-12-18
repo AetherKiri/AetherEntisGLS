@@ -265,7 +265,7 @@ struct LegacySpriteDrawState {
     SSystem::SSmartReference<SGLSpriteAction> activeAction;
     bool hasAction=false;
     uint32_t legacyFlags=0,dimColor=0,lightColor=0xffffff;
-    bool flagsSet=false;
+    bool flagsSet=false, spriteFocal=false;
     double zScale=0;
     std::shared_ptr<LegacySpriteCamera> camera=std::make_shared<LegacySpriteCamera>();
     struct Visual {
@@ -279,9 +279,14 @@ struct LegacySpriteDrawState {
     std::array<int32_t,5> restoredAnimation{};
     bool restoreVisual=false,restoreAnimation=false;
 };
-bool ReadLegacySpriteZScale(ECSSprite& sprite, double& focal, bool& fixed) {
+double LegacySpritePositionUnit(ECSSprite& sprite) {
+    const auto& state = sprite.LegacyDrawState();
+    return state && (state->legacyFlags & 0x40) ? 65536.0 : 1.0;
+}
+bool ReadLegacySpriteZScale(ECSSprite& sprite, double& focal, bool& fixed, bool& spriteFocal) {
     const auto& state = sprite.LegacyDrawState();
     if (!state || !(state->legacyFlags & 0x8000)) return false;
+    spriteFocal = state->spriteFocal;
     focal = state->zScale; fixed = (state->legacyFlags & 0x40) != 0;
     return true;
 }
@@ -774,6 +779,7 @@ ESLError HandleLegacySpriteDraw(ECSContext &context,ECSSprite &object,const wcha
         if(named(L"GetParameter")) { WriteParameter(*parameters,sprite.GetParameter(),state,sprite.GetImageCenter());return context.PushObject(new ECSReference(parameters)); }
         auto param=sprite.GetParameter();
         if((error=ReadParameter(param,state,*parameters,sprite.GetImageCenter()))) return error;
+        state.spriteFocal = context.m_pcsxi && context.m_pcsxi->UsesUntypedPointers();
         sprite.SetParameter(param);return push();
     }
     if(named(L"CopyParameters")) {
@@ -785,6 +791,7 @@ ESLError HandleLegacySpriteDraw(ECSContext &context,ECSSprite &object,const wcha
         parameters.vCenter.y+=source->NativeSprite().GetImageCenter().y-sprite.GetImageCenter().y;
         sprite.SetParameter(parameters);
         const auto &sourceState=State(*source);
+        state.spriteFocal=sourceState.spriteFocal;
         state.legacyFlags=sourceState.legacyFlags;state.flagsSet=sourceState.flagsSet;
         state.dimColor=sourceState.dimColor;state.lightColor=sourceState.lightColor;state.zScale=sourceState.zScale;
         return push();
@@ -987,10 +994,11 @@ ESLError SaveLegacySpriteVisual(ESLFileObject& file,ECSSprite& object) {
     return out.error;
 }
 
-ESLError LoadLegacySpriteVisual(ESLFileObject& file,ECSSprite& object) {
+ESLError LoadLegacySpriteVisual(ESLFileObject& file,ECSSprite& object,const ECSContext* context) {
     GraphicsGuard lock;LegacySave::Reader in{file};auto& state=State(object);auto& visual=state.restored;
     visual.functions=in.U32();visual.enabled=in.U32();visual.fill=in.I32()!=0;visual.fillColor=in.U32();
     visual.dynamic=in.I32()!=0;visual.priority=in.I32();visual.visible=in.I32()!=0;
+    state.spriteFocal = context && context->m_pcsxi && context->m_pcsxi->UsesUntypedPointers();
     state.legacyFlags=in.U32();state.flagsSet=true;
     auto& param=visual.parameter;
     if(const auto error=ToNativeFlags(state.legacyFlags,param.nFlags))return error;

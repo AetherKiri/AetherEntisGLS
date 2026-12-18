@@ -34,14 +34,14 @@ def patch_source(relative_path, text):
         text = replace(text, 'virtual ~ECSExecutionImage( void ) ;',
                        'virtual ~ECSExecutionImage( void ) ;\n    entis::cotopha::Translations m_translations;')
         text = replace(text, '\tEWStrFuncEntryArray\tm_wstaFunc ;',
-                       '    bool m_headerlessImage = false;\n    bool m_compactHeader = false;\n\tEWStrFuncEntryArray\tm_wstaFunc ;')
+                       '    bool m_headerlessImage = false;\n    bool m_compactHeader = false;\n    bool m_untypedPointers = false;\n\tEWStrFuncEntryArray\tm_wstaFunc ;')
         text = replace(text, '\tDWORD * GetFunctionAddress(',
-                       '    bool IsHeaderlessImage() const { return m_headerlessImage; }\n\tDWORD * GetFunctionAddress(')
+                       '    bool IsHeaderlessImage() const { return m_headerlessImage; }\n    bool UsesUntypedPointers() const { return m_untypedPointers; }\n\tDWORD * GetFunctionAddress(')
     elif name == 'glscs_execution_image.cpp':
         start = text.index('ESLError ECSExecutionImage::ReadExecution(')
         end = text.index('ESLError ECSExecutionImage::WriteExecution(', start)
         body = text[start:end]
-        body = replace(body, '\tDeleteImage( ) ;', '\tDeleteImage( ) ;\n    m_headerlessImage = true;\n    m_compactHeader = false;\n    m_translations.Reset();')
+        body = replace(body, '\tDeleteImage( ) ;', '\tDeleteImage( ) ;\n    m_headerlessImage = true;\n    m_compactHeader = false;\n    m_untypedPointers = false;\n    m_translations.Reset();')
         body = replace(body, '\t\tif ( idRec == *((UINT64*)"header  ") )\n\t\t{',
                        '\t\tif ( idRec == *((UINT64*)"header  ") )\n\t\t{\n            m_headerlessImage = false;\n            m_compactHeader = emcfile.GetLength() == 2 * sizeof(DWORD);')
         body = replace(body, '\t\telse if ( idRec == *((UINT64*)"image   ") )', '''        else if (!std::memcmp(&idRec, "kengtext", 8)) {
@@ -58,6 +58,35 @@ def patch_source(relative_path, text):
         m_exiHeader.fnEntryPoint = entry ? *entry : UINT32_MAX;
     }
 \temcfile.Close( ) ;''')
+        text = text[:start] + body + text[end:]
+        # Both wire formats declare version 1 and a 64-bit integer base.
+        # The built-in File::Read and File::Write signatures precede user
+        # types. Older encoders omit all pointer details and integer masks
+        # (ReadTypeObject at 0x47b8a0). Inspect the complete argument pair.
+        start = text.index('ESLError ECSExecutionImage::ReadPrototypeInfo')
+        end = text.index('ESLError ECSExecutionImage::ReadClassInfo', start)
+        args = '\tfor ( DWORD i = 0; i < dwArgCount; i ++ )'
+        body = replace(text[start:end], args, '''    if (!m_untypedPointers && (dwFlags & ECSTypeInfo::flagNativeObject) && dwArgCount == 2 &&
+        (!EWideString::Compare(wstrGlobalName, L"File::Read") ||
+         !EWideString::Compare(wstrGlobalName, L"File::Write"))) {
+        const auto pos = file.GetPosition();
+        const DWORD signature[] = {0, csvtPointer, 0, csvtInteger, 0, 0};
+        DWORD pair[6];
+        const auto count = file.Read(pair, sizeof(pair));
+        if (file.Seek(pos, ESLFileObject::FromBegin) != pos) return eslErrGeneral;
+        m_untypedPointers = count == sizeof(pair) && !std::memcmp(pair, signature, sizeof(pair));
+    }
+''' + args)
+        text = text[:start] + body + text[end:]
+        start = text.index('ESLError ECSExecutionImage::ReadTypeObject')
+        end = text.index('ESLError ECSExecutionImage::ReadTypeInfo', start)
+        body = replace(text[start:end], 'case\tcsvtPointer:', '''case csvtPointer:
+        if (m_untypedPointers) {
+            pObj = new ECSPointer;
+            break;
+        }''')
+        body = replace(body, 'file.Read( &nMask, sizeof(INT64) ) ;',
+                       'if (m_untypedPointers) nMask = -1; else file.Read( &nMask, sizeof(INT64) );')
         text = text[:start] + body + text[end:]
         # Early Cotopha reads the data table as values. Object constructors
         # can refer to later constants and to their own already-published slot.

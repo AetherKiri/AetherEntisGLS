@@ -6,7 +6,7 @@
 // position, while SpriteParam.rZScale projects the image size. GLS4's single
 // scale cannot express this. Keep script parameters in world coordinates so
 // animation, hit tests and saved contexts all use the same projection.
-bool GetLegacySpriteZScale(const SakuraGL::SGLSprite*, double& focal, bool& fixed);
+bool GetLegacySpriteZScale(const SakuraGL::SGLSprite*, double& focal, bool& fixed, bool* spriteFocal = nullptr);
 struct LegacySpriteCamera {
     bool enabled = false;
     SakuraGL::S3DDVector position{0, 0, 0}, target{0, 0, 1};
@@ -16,7 +16,7 @@ bool GetLegacySpriteCamera(const SakuraGL::SGLSprite*, LegacySpriteCamera&);
 bool ReadLegacySpriteCamera(class ECSSprite&, LegacySpriteCamera&);
 inline bool ProjectLegacySprite(SakuraGL::SGLSprite::Parameter& param,
     double focal, bool fixed, const SakuraGL::SGLSprite::Virtual3DParam* view,
-    const LegacySpriteCamera* camera = nullptr) {
+    const LegacySpriteCamera* camera = nullptr, bool spriteFocal = false) {
     using namespace SakuraGL;
     auto& position = param.vDst;
     if (view) {
@@ -35,7 +35,9 @@ inline bool ProjectLegacySprite(SakuraGL::SGLSprite::Parameter& param,
     param.vZoom.x *= focal / position.z;
     param.vZoom.y *= focal / position.z;
     if (view) {
-        const double scale = view->m_vProjectScreen.z / position.z;
+        // Earlier GLS3 projects both position and size using rZScale
+        // (0x500df6–0x500e27). Newer engines separate the two focal lengths.
+        const double scale = (spriteFocal ? focal : view->m_vProjectScreen.z) / position.z;
         position.x = position.x * scale + view->m_vProjectScreen.x;
         position.y = position.y * scale + view->m_vProjectScreen.y;
     }

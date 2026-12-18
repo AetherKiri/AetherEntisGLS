@@ -47,7 +47,7 @@ ESLError ECSSprite::Load(ESLFileObject& file,ECSContext& context) {
     in.Object(legacyItemState_,context);in.Reference(legacyReferences_[4],context);in.Reserved();
     if(in.error)return in.error;
     if(const auto error=LoadLegacySpriteCallbacks(file,*this,context))return error;
-    if(const auto error=LoadLegacySpriteVisual(file,*this))return error;
+    if(const auto error=LoadLegacySpriteVisual(file,*this,&context))return error;
     legacyImageFrame_=in.I32();legacyImageView_=in.Rect();
     in.Reference(legacyReferences_[0],context);in.Reference(legacyReferences_[1],context);
     if(in.error)return in.error;

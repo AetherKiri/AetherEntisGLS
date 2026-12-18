@@ -453,6 +453,11 @@ void graphics() {
     }
     SGLSprite::Parameter param;param.vDst=S3DDVector(840,460,2000);param.vZoom=S2DDVector(1,1);
     SGLSprite::Virtual3DParam screen;screen.m_vProjectScreen=S3DVector(640,360,1000);
+    auto early=param;
+    require(ProjectLegacySprite(early,2000,true,&screen,nullptr,true),"early GLS3 projection");
+    near(early.vDst.x,840,"sprite focal length preserves X at rest");
+    near(early.vDst.y,460,"sprite focal length preserves Y at rest");
+    near(early.vZoom.x,1,"sprite at its focal distance is not rescaled");
     require(ProjectLegacySprite(param,500,false,&screen),"visible projection");
     near(param.vDst.x,740,"screen position focal length");near(param.vDst.y,410,"screen position y");near(param.vZoom.x,.25,"independent image focal length");
     for(double z:{-1.,0.,.5}){auto hidden=param;hidden.vDst.z=z;require(!ProjectLegacySprite(hidden,500,false,&screen),"near plane clips");}
@@ -473,6 +478,18 @@ void graphics() {
         parameter->AddNewVariable(L"ptDstPos",destination);
         invoke(context,child,L"SetParameter",{parameter});
         near(child.NativeSprite().GetParameter().vCenter.x,331.25,"fixed-point rotation center uses pixel units");
+        invoke(context,child,L"MovePosition",{new ECSInteger(65536+32768),new ECSInteger(-32768)});
+        near(child.NativeSprite().GetPosition().x,1.5,"MovePosition uses legacy fixed-point units");
+        near(child.NativeSprite().GetPosition().y,-.5,"negative fixed-point position");
+        ECSObjArray<ECSObject> args;
+        args.Add(new ECSReference(&child));
+        int index=-1;
+        require(!child.GetFunction(context,index,L"GetPosition")&&!child.CallFunction(context,index,args),
+                "read script position");
+        std::unique_ptr<ECSObject> result(context.PopObject());
+        auto* point=ESLTypeCast<ECSStructure>(ECSObject::GetEntity(result.get()));
+        require(point && point->GetMemberAsInt(L"x",0)==98304 && point->GetMemberAsInt(L"y",0)==-32768,
+                "fixed-point position round trip");
         EMemoryFile saved;require(!saved.Create(4096)&&!SaveLegacySpriteVisual(saved,child),"fixed-center save");saved.Seek(0,ESLFileObject::FromBegin);
         require(!LoadLegacySpriteVisual(saved,restored),"fixed-center load");RestoreLegacySpriteVisual(restored);
         near(restored.NativeSprite().GetParameter().vCenter.y,84.5,"fixed-center survives old binary save format");
