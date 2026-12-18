@@ -8,6 +8,7 @@
 #include "launcher/game_config.h"
 #include "launcher/runtime_graphics_locks.h"
 #include "platform/sdl/system.h"
+#include "platform/sdl/presentation.h"
 #include "platform/sdl/legacy_bshf.h"
 #include "platform/sdl/runtime_control.h"
 #include "platform/sdl/mutex_unlock.h"
@@ -95,6 +96,22 @@ void encoding() {
     rejects([&]{DecodeConfigurationText(std::string(1024*1024+1,'x'));});
 }
 void input() {
+    {
+        study::platform::sdl::WindowFramePacer pacer;
+        constexpr Uint64 start = 2000000000;
+        require(pacer.IsDue(start), "first frame due");
+        pacer.Presented(start, false, true);
+        require(!pacer.IsDue(start+20000000) && pacer.IsDue(start+34000000),
+                "idle animated scene runs at 30 Hz");
+        for (Uint64 i=1;i<=6;++i) pacer.Presented(start+i*34000000,true,false);
+        require(!pacer.IsDue(start+244000000), "unchanged frames reduce redraws");
+        pacer.Wake(start+245000000);
+        require(pacer.IsDue(start+245000000), "input wakes an idle scene immediately");
+        pacer.Presented(start+245000000,false,true);
+        pacer.Wake(start+246000000);
+        require(!pacer.IsDue(start+246000000), "repeated input bypassed the active frame interval");
+        require(pacer.IsDue(start+262000000), "interaction restores normal rendering");
+    }
     using aether::entisgls::TranslateInput;
     engine_input_event_t event{};event.struct_size=sizeof(event);SDL_Event out{};std::string text;
     event.type=ENGINE_INPUT_EVENT_POINTER_DOWN;event.x=320.25;event.y=240.5;

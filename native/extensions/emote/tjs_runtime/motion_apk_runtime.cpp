@@ -354,10 +354,12 @@ extern "C" int study_motion_player_bounds(StudyMotionRuntime *r,uint64_t id,doub
     if(!l||!t||!right||!b)throw std::runtime_error("null motion bounds output");auto &p=r->actor(id).engine->player();p.calcBoundsForDifferentialTest_guess();const auto box=p.getBounds();
     *l=motionPropGetDouble(box,TJS_W("left"));*t=motionPropGetDouble(box,TJS_W("top"));*right=motionPropGetDouble(box,TJS_W("right"));*b=motionPropGetDouble(box,TJS_W("bottom"));
 });}
-extern "C" int study_motion_render_player(StudyMotionRuntime *r,uint64_t id,uint32_t w,uint32_t h,const double *matrix,StudyMotionFrame *frame){return invoke(r,[&]{
+static int renderPlayer(StudyMotionRuntime *r,uint64_t id,uint32_t w,uint32_t h,const double *matrix,
+                        StudyMotionFrame *frame,void *rgba,size_t capacity){return invoke(r,[&]{
 #if defined(STUDYSTEADY_MOTION_GL_ENABLED)
     if(!r->egl)throw std::runtime_error("motion GLES is not initialized");
-    if(!frame||w<1||h<1||w>8192||h>8192||uint64_t(w)*h*4>128*1024*1024)throw std::runtime_error("motion render size/output invalid");
+    if(w<1||h<1||w>8192||h>8192||uint64_t(w)*h*4>128*1024*1024||
+       (!frame&&(!rgba||capacity<size_t(w)*h*4)))throw std::runtime_error("motion render size/output invalid");
     const double identity[]={1,0,0,1,0,0};if(!matrix)matrix=identity;
     for(int i=0;i<6;++i)if(!std::isfinite(matrix[i]))throw std::runtime_error("nonfinite motion render transform");
     r->current();auto &a=r->actor(id);
@@ -380,12 +382,24 @@ extern "C" int study_motion_render_player(StudyMotionRuntime *r,uint64_t id,uint
         {0,0,static_cast<int>(w),static_cast<int>(h)},[](motion::detail::PreparedRenderItem &item){
             if(!item.sourceState->texture)throw std::runtime_error("motion source texture missing");return item.sourceState->texture;
         },main,.5f,.5f);
-    glFinish();if(glGetError()!=GL_NO_ERROR)throw std::runtime_error("motion shared texture synchronization failed");
-    *frame={studysteady::motion::textureGlesName(target),w,h,++a.serial,1,1};
+    if(frame){
+        glFinish();if(glGetError()!=GL_NO_ERROR)throw std::runtime_error("motion shared texture synchronization failed");
+        *frame={studysteady::motion::textureGlesName(target),w,h,++a.serial,1,1};
+    }else{
+        // glReadPixels already waits for this context's writes.
+        renderer.readTargetBottomUp(target,rgba,capacity);
+        ++a.serial;
+    }
 #else
     (void)id;(void)w;(void)h;(void)matrix;(void)frame;throw std::runtime_error("motion GL renderer is not enabled in this build");
 #endif
 });}
+extern "C" int study_motion_render_player(StudyMotionRuntime *r,uint64_t id,uint32_t w,uint32_t h,const double *matrix,StudyMotionFrame *frame){
+    return renderPlayer(r,id,w,h,matrix,frame,nullptr,0);
+}
+extern "C" int study_motion_render_pixels(StudyMotionRuntime *r,uint64_t id,uint32_t w,uint32_t h,const double *matrix,void *rgba,size_t capacity){
+    return renderPlayer(r,id,w,h,matrix,nullptr,rgba,capacity);
+}
 extern "C" int study_motion_read_pixels(StudyMotionRuntime *r,uint64_t id,void *rgba,size_t capacity){return invoke(r,[&]{
 #if defined(STUDYSTEADY_MOTION_GL_ENABLED)
     if(!r->egl)throw std::runtime_error("motion GLES is not initialized");r->current();auto &a=r->actor(id);

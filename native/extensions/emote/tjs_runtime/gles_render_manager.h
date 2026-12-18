@@ -14,6 +14,7 @@ public:
     void clearTarget(iTVPTexture2D *target);
     // Top-to-bottom RGBA8 readback of a rendered target.
     std::vector<uint8_t> readTarget(iTVPTexture2D *target);
+    void readTargetBottomUp(iTVPTexture2D *target, void *pixels, size_t capacity);
 private:
     struct State;
     std::unique_ptr<State> state_;

@@ -602,7 +602,9 @@ void SGLGenericWindow::DrawSDLFrame() {
     }
     state->drainingEvents = false;
     if (!StateFor(this) || state->background || state->closing || !m_flagCreated) return;
-    if (!state->framePacer.IsDue()) return;
+    const Uint64 frameStart = SDL_GetTicksNS();
+    if (!state->framePacer.IsDue(frameStart)) return;
+    study::platform::sdl::frameActivity = {};
     if (SDL_GL_MakeCurrent(state->window, state->context)) {
         OnTimer();
         if (!StateFor(this) || !m_flagCreated || state->closing) return;
@@ -611,6 +613,12 @@ void SGLGenericWindow::DrawSDLFrame() {
         if (drawn && StateFor(this) && m_flagCreated && !state->closing &&
                 (embeddedPresentation || study::platform::sdl::IsWindowPresentable(state->window))) {
             if (frameObserver) frameObserver(state->window, frameObserverUser);
+#if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
+            if (embeddedPresentation) {
+                const auto activity = study::platform::sdl::frameActivity;
+                state->framePacer.Presented(frameStart, activity.unchanged, activity.motion);
+            }
+#endif
             if (!embeddedPresentation && !study::platform::sdl::PresentWindow(state->window)) Trace("SDL frame present: %s\n", SDL_GetError());
         }
     }
@@ -629,7 +637,10 @@ bool HostTextInputActive() {
 bool DispatchHostEvent(SDL_Event event) {
     if (sdlWindows.empty()) return false;
     auto* window = sdlWindows.begin()->first;
-    const auto* state = StateFor(window);
+    auto* state = StateFor(window);
+#if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
+    state->framePacer.Wake();
+#endif
     event.window.windowID = SDL_GetWindowID(state->window);
     window->OnSDLEvent(event);
     return true;

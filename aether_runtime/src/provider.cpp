@@ -11,6 +11,7 @@
 #include "platform/sdl/system.h"
 #include "platform/sdl/runtime_control.h"
 #include "platform/sdl/window.h"
+#include "platform/sdl/presentation.h"
 #include "platform/sdl/gl_drawable.h"
 #include "platform/sdl/sdl_sound_player.h"
 #include "platform/sdl/sdk_image_codec.h"
@@ -97,7 +98,8 @@ struct Player {
     bool exitNotified = false;
     uint32_t width = 640, height = 480;
     uint64_t serial = 0, delivered = 0, inputs = 0;
-    std::vector<uint8_t> pixels;
+    // Keep GL's bottom-up order until the host requests top-down RGBA.
+    std::vector<uint8_t> pixels, captureBuffer;
     float gain = 1;
 
     void log(uint32_t level, const std::string& message) const {
@@ -108,7 +110,8 @@ struct Player {
         int w = 0, h = 0;
         if (!SDL_GetWindowSizeInPixels(window, &w, &h) || w <= 0 || h <= 0 || w > 8192 || h > 8192)
             throw std::runtime_error("EntisGLS invalid frame dimensions");
-        std::vector<uint8_t> next(size_t(w) * size_t(h) * 4);
+        auto& next = p.captureBuffer;
+        next.resize(size_t(w) * size_t(h) * 4);
         GLint framebuffer = 0, alignment = 0;
         glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer);
         glGetIntegerv(GL_PACK_ALIGNMENT, &alignment);
@@ -118,10 +121,12 @@ struct Player {
         const auto glError = glGetError();
         glPixelStorei(GL_PACK_ALIGNMENT, alignment); glBindFramebuffer(GL_FRAMEBUFFER, GLuint(framebuffer));
         if (glError) throw std::runtime_error("EntisGLS frame readback failed: " + std::to_string(glError));
-        const auto stride = size_t(w) * 4;
-        for (int y = 0; y < h / 2; ++y)
-            std::swap_ranges(next.begin() + y * stride, next.begin() + (y + 1) * stride,
-                             next.begin() + (h - 1 - y) * stride);
+        // Repainting the same scene must not trigger another host upload.
+        if (p.serial && p.width == uint32_t(w) && p.height == uint32_t(h) &&
+            std::memcmp(next.data(), p.pixels.data(), next.size()) == 0) {
+            platform::frameActivity.unchanged = true;
+            return;
+        }
         p.width = uint32_t(w); p.height = uint32_t(h); p.pixels.swap(next); ++p.serial;
     }
     void start() {
@@ -337,7 +342,12 @@ engine_result_t read(void* opaque, void* output, size_t size) {
     auto& p = cast(opaque);
     if (p.pixels.empty()) return ENGINE_RESULT_INVALID_STATE;
     if (size < p.pixels.size()) return ENGINE_RESULT_INVALID_ARGUMENT;
-    std::memcpy(output, p.pixels.data(), p.pixels.size()); p.delivered = p.serial; return ENGINE_RESULT_OK;
+    const size_t stride = size_t(p.width) * 4;
+    auto* dst = static_cast<uint8_t*>(output);
+    for (uint32_t y = 0; y < p.height; ++y)
+        std::memcpy(dst + y * stride, p.pixels.data() + (p.height - 1 - y) * stride, stride);
+    p.delivered = p.serial;
+    return ENGINE_RESULT_OK;
 }
 engine_result_t debug(void* opaque, char* output, uint32_t size, uint32_t* written) {
     if (!opaque || !written) return ENGINE_RESULT_INVALID_ARGUMENT;
