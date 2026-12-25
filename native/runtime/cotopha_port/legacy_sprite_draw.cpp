@@ -1205,6 +1205,8 @@ bool CheckLegacySpriteDraw() {
         };
         auto skin=std::make_shared<FixtureSkin>();ECSSprite page;
         if(!check(!page.BuildFormPage(skin,L"FORM"),"build synthetic legacy form"))return false;
+        if(!check(!page.NativeSprite().IsVisible(),"preloaded form waits for SetVisible"))return false;
+        page.NativeSprite().SetVisible(true);
         // Closing animations can leave a zero scale and a nonzero pivot. A
         // later chapter rebuilds the same page before measuring its text area.
         auto closed=page.NativeSprite().GetParameter();
@@ -1214,12 +1216,26 @@ bool CheckLegacySpriteDraw() {
         SGLRect collapsed;LegacyItemRectangle(page.NativeSprite(),L"TEXT",collapsed);
         if(!check(collapsed.GetWidth()<=2,"fixture reproduces collapsed animated form"))return false;
         if(!check(!page.BuildFormPage(skin,L"FORM"),"rebuild form after closing animation"))return false;
+        if(!check(page.NativeSprite().IsVisible(),"rebuilding a shown form preserves visibility"))return false;
         SGLRect bounds;const bool found=LegacyItemRectangle(page.NativeSprite(),L"TEXT",bounds);
         const auto& rebuilt=page.NativeSprite().GetParameter();
         if(!check(found&&bounds.left==39&&bounds.top==59&&bounds.GetWidth()==600&&bounds.GetHeight()==38,
                   "rebuilt form restores usable text layout in declared coordinates"))return false;
         if(!check(rebuilt.vDst.z==17&&rebuilt.nTransparency==123,
                   "form rebuild preserves unrelated depth and transparency"))return false;
+        SSystem::SSmartReference<SGLSprite> control;
+        control=page.NativeSprite().GetItemAs(L"TEXT");
+        ECSSprite child;
+        page.NativeSprite().AddChild(&child.NativeSprite());
+        ECSObjArray<ECSObject> args;args.Add(new ECSReference(&page));
+        int index;
+        if(!check(control.GetReference() && !page.GetFunction(context,index,L"DetachAllSprite") &&
+                  !page.CallFunction(context,index,args),"detach a page with mixed ownership"))return false;
+        context.delete_CSObject(context.PopObject());
+        if(!check(!control.GetReference() && !child.NativeSprite().GetParent() &&
+                  !page.NativeSprite().GetChildCount(),"detach destroys skin items and preserves script children"))return false;
+        EMemoryFile saved;
+        if(!check(!saved.Create(1024) && !page.Save(saved,context),"detached page no longer requires a skin on save"))return false;
     }
     {
         SGLImage firstImage,secondImage;

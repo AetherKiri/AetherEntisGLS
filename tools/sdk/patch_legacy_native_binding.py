@@ -58,6 +58,12 @@ def patch_source(relative_path, text):
         }
         if ( !StudySteadyLegacyWire::WriteFunction(file, portablePointer) )''')
     elif name == 'glscs_context.cpp':
+        # Headerless scripts can instantiate plugin objects without a native
+        # class declaration. Preserve script classes before plugin lookup.
+        text = replace(text, r'if \( m_module != NULL \)',
+            '''if (!EWideString::Compare(pwszType, L"FontArray"))
+        return LegacyCreatePlatformObject(*this, pwszType);
+    if ( m_module != NULL )''')
         text = replace(text,
             r'ESLTrace\( "cotopha exception : %s #\%08X\\n", GetESLErrorMsg\(err\), m_ip \) ;',
             'LegacyLogScriptError(GetESLErrorMsg(err), m_ip);')

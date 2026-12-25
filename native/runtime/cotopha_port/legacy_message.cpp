@@ -487,7 +487,19 @@ ESLError ECSMessageSprite::OutputMessage(const wchar_t *message,size_t &consumed
             if(at>=input.size()) return ESLErrorMsg("Truncated MessageSprite font escape");
             if(input[at++]==L';') {
                 std::wstring face;
-                if(!enclosed(at,L':',face)) return ESLErrorMsg("Unterminated MessageSprite font escape");
+                if(!enclosed(at,L':',face)) {
+                    // GLS3 also accepts end-of-input for a standalone font
+                    // command. Delimit it in the log so replay cannot consume
+                    // the text supplied by the following OutputMessage call.
+                    face=input.substr(at);
+                    if(!face.empty() && face.back()==L';') face.pop_back();
+                    if(const auto error=Bridge().FontFace(face.c_str())) return error;
+                    formattedLog_.append(input,0,at);
+                    formattedLog_+=face;
+                    formattedLog_+=L':';
+                    consumed=input.size();
+                    return eslErrSuccess;
+                }
                 status=Bridge().FontFace(face.c_str());
             } else status=Bridge().FontFace(defaultFont_);
         } else if(code==L's' || code==L'h') {
@@ -694,6 +706,7 @@ bool CheckLegacyMessage() {
     if(!check(!sprite.CreateMessage(512,160),"real message buffer")) return false;
     if(!check(!sprite.SetDefaultMsgSpeed(30,60),"typewriter timing")) return false;
     auto& native=sprite.NativeMessage();
+    native.SetVisible(true);
     auto draw=[&]{native.PrepareDrawFrame();native.BeforeDraw();native.FinishDrawFrame();};
     auto hasInk=[&] {
         auto* image=native.GetAttachedImage();if(!image)return false;

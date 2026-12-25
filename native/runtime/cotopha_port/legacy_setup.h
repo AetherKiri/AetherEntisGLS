@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <functional>
 
+ECSObject* CreateLegacyFontArray();
+
 class ECSSetup : public ECSObject {
 public:
     DECLARE_CLASS_INFO(ECSSetup,ECSObject)

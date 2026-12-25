@@ -3,6 +3,7 @@
 #include "font_discovery.h"
 #include "game_hooks.h"
 #include "compatibility/sdk/legacy/gls.h"
+#include "compatibility/sdk/legacy/runtime_support.h"
 #include <sakuragl/erisa/sgl_erisa_archive_file.h>
 #include "launcher/config_encoding.h"
 #include "launcher/game_config.h"
@@ -157,7 +158,7 @@ ECSStructure* vector(double x,double y,double z) {
     auto* value=new ECSStructure;value->m_pwszTag=L"Vector";
     value->SetMemberAsReal(L"x",x);value->SetMemberAsReal(L"y",y);value->SetMemberAsReal(L"z",z);return value;
 }
-INT64 invoke(ECSContext& context,ECSSprite& sprite,const wchar_t* name,std::initializer_list<ECSObject*> values) {
+INT64 invoke(ECSContext& context,ECSObject& sprite,const wchar_t* name,std::initializer_list<ECSObject*> values) {
     ECSObjArray<ECSObject> args;args.Add(new ECSReference(&sprite));for(auto* value:values)args.Add(value);
     int index;require(!sprite.GetFunction(context,index,name),"method resolves");
     const auto error=sprite.CallFunction(context,index,args);
@@ -224,6 +225,8 @@ void imageCache() {
     ECSContext context;
     for(uint32_t background:{0xff112233u,0u}) {
         ECSSprite canvas,longSource,shortSource,hint;
+        canvas.NativeSprite().SetVisible(true);
+        hint.NativeSprite().SetVisible(true);
         require(!canvas.NativeSprite().CreateBuffer(24,12),"cached tooltip canvas");
         canvas.NativeSprite().SetFillBackColor(background,true);
         SGLImage longImage,shortImage;
@@ -253,6 +256,8 @@ void cameraCache() {
     using namespace SakuraGL;
     for(bool nested:{false,true}) {
         ECSContext context;ECSSprite canvas,group,left,right;
+        canvas.NativeSprite().SetVisible(true);
+        group.NativeSprite().SetVisible(true);
         require(!canvas.NativeSprite().CreateBuffer(64,32),"camera canvas");
         canvas.NativeSprite().SetFillBackColor(0xff112233u,true);
         canvas.NativeSprite().SetProjectionScreen(S3DVector(32,16,64));
@@ -264,6 +269,7 @@ void cameraCache() {
             canvas.NativeSprite().AddChild(&group.NativeSprite());
         }
         for(auto* child:{&left,&right}) {
+            child->NativeSprite().SetVisible(true);
             require(!child->NativeSprite().CreateBuffer(8,8),"projected image");
             require(!child->GetImage()->FillImage(SGLPalette(child==&left?0xffff0000u:0xff00ff00u)),"projected pixels");
             auto* parameter=new ECSStructure;parameter->m_pwszTag=L"SpriteParam";
@@ -310,8 +316,60 @@ void cameraCache() {
         require(colorNear(pixel(51,15),0xff00ff00u),"setting camera refreshes inherited cached views");
     }
 }
+void imagePolygon() {
+    using namespace SakuraGL;
+    ECSContext context;
+    ECSSprite parent,source;
+    parent.NativeSprite().SetVisible(true);
+    require(!parent.NativeSprite().CreateBuffer(64,48),"projection target");
+    parent.NativeSprite().SetProjectionScreen(S3DVector(32,24,64));
+    require(!source.NativeSprite().CreateBuffer(9,5),"image polygon source");
+    require(!source.GetImage()->FillImage(SGLPalette(0xffcc4400u)),"texture pixels");
+    auto create=[&](const wchar_t* name) {
+        std::unique_ptr<ECSObject> object(LegacyCreatePlatformObject(context,name));
+        require(object && object->GetTypeOf(name),"legacy model factory");
+        return object;
+    };
+    auto model=create(L"PolygonModel"),joint=create(L"ModelJoint"),render=create(L"RenderSprite");
+    require(!invoke(context,*model,L"CreateImagePolygon",{new ECSReference(&source)}),"create textured polygon");
+    require(!invoke(context,*joint,L"AddModelRef",{new ECSReference(model.get())}),"joint references model");
+    require(!invoke(context,*render,L"Initialize",{new ECSReference(&parent),new ECSInteger(5)}),"attach render layer");
+    require(!invoke(context,*render,L"AttachRootJoint",{new ECSReference(joint.get())}),"root joint");
+    require(!invoke(context,*render,L"SetViewPoint",{vector(0,0,-64),vector(0,0,0),new ECSReal(0)}),"camera");
+    require(!invoke(context,*joint,L"SetBezierCurve",{curve(-12,12,0),curve(0,0,0)}),"translation and rotation curves");
+    require(!invoke(context,*joint,L"BeginActivation",{new ECSInteger(2000)}),"begin joint motion");
+    auto* layer=parent.NativeSprite().GetChildAt(0);
+    require(layer && layer->IsVisible() && layer->GetPriority()==5,"visible render child at requested priority");
+    auto pixel=[&](int x,int y) {
+        SGLPalette value;
+        require(layer->GetAttachedImage() && !layer->GetAttachedImage()->GetPixelRGBA(value,x,y),"read projected pixel");
+        return value.ui32;
+    };
+    layer->PrepareDrawFrame();
+    require(pixel(20,24)==0xffcc4400u && pixel(32,24)==0,"perspective projection at start");
+    parent.NativeSprite().AdvanceTime(1000);
+    parent.NativeSprite().PrepareDrawFrame();
+    require(pixel(32,24)==0xffcc4400u && pixel(20,24)==0,"motion clears previous pixels");
+    layer->AdvanceTime(1000);
+    layer->PrepareDrawFrame();
+    require(pixel(44,24)==0xffcc4400u && !invoke(context,*joint,L"IsActivation",{}),"exact motion endpoint");
+    invoke(context,*render,L"SetViewPoint",{vector(0,0,-128),vector(0,0,0),new ECSReal(0)});
+    layer->PrepareDrawFrame();
+    require(pixel(38,24)==0xffcc4400u && pixel(44,24)==0,"perspective shrinks distant polygon");
+    invoke(context,*render,L"SetViewPoint",{vector(0,0,-64),vector(0,0,0),new ECSReal(0)});
+    invoke(context,*joint,L"SetBezierCurve",{curve(0,0,0),curve(0,0,90)});
+    invoke(context,*joint,L"BeginActivation",{new ECSInteger(1500)});
+    layer->PrepareDrawFrame();
+    require(pixel(32,28)==0xffcc4400u && pixel(36,24)==0,"joint rotation uses degrees");
+    invoke(context,*render,L"SetViewPoint",{vector(0,0,1),vector(0,0,2),new ECSReal(0)});
+    layer->PrepareDrawFrame();
+    require(pixel(32,24)==0,"geometry behind the camera is clipped");
+    invoke(context,*render,L"Release",{});
+    require(parent.NativeSprite().GetChildCount()==0,"release detaches layer");
+}
 void graphics() {
     using namespace SakuraGL;
+    imagePolygon();
     class TestFont final : public SGLFontObject {
     public:
         SGLFontObject* NewFont(const SGLFontStyle&) override { return new TestFont; }
@@ -326,6 +384,17 @@ void graphics() {
     SGLFont::RegisterStockFont(SGLFontStyle::StandardFont,new TestFont);
     SGLFont::RegisterStockFont(L"Fixture Face & 中文",new TestFont);
     require(CheckLegacyMessage(),"message pixels, ruby and typewriter lifecycle");
+    {
+        ECSContext context;
+        ECSSprite sprite;
+        require(invoke(context,sprite,L"IsVisible",{})==0,"script sprite starts hidden");
+        invoke(context,sprite,L"SetVisible",{new ECSInteger(-1)});
+        require(invoke(context,sprite,L"IsVisible",{})==-1,"shown sprite becomes visible");
+        invoke(context,sprite,L"SetTransparency",{new ECSInteger(256)});
+        require(invoke(context,sprite,L"IsVisible",{})==0,"fully transparent sprite is hidden");
+        invoke(context,sprite,L"SetTransparency",{new ECSInteger(255)});
+        require(invoke(context,sprite,L"IsVisible",{})==-1,"fade restores visible state");
+    }
     {
         ECSContext context; ECSMessageSprite message;
         require(!message.CreateMessage(64,32),"decorated message canvas");
@@ -378,6 +447,9 @@ void graphics() {
             require(!message.CreateMessage(512,160),"message canvas");
             require(invoke(context,message,L"SetFontFace",{new ECSString(L"Fixture Face & 中文")})==0,"custom font");
             size_t consumed=0;
+            const wchar_t face[]=L"\\f;Fixture Face & 中文;";
+            require(!message.OutputMessage(face,consumed)&&consumed==std::wcslen(face),
+                    "standalone legacy font change consumes its whole input");
             require(!message.OutputMessage(L"中文 text",consumed)&&consumed==7,"message before save");
             require(!message.Save(saved,context),"save custom font message");
         }

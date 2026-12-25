@@ -247,6 +247,9 @@ XmlNode ParseXml(const std::string& xml) {
             p = end + 1;
         }
         if (!closed) { stack.push_back(tag); nodes.push_back(parsedNode); }
+        // Some Cotopha launchers leave a comment terminator attached to an
+        // enabled child. Consume only the literal "/>-->" at this boundary.
+        else if (!stack.empty() && xml.compare(p, 3, "-->") == 0) p += 3;
     }
     if (!stack.empty() || roots != 1) throw ConfigError("Incomplete XML configuration");
     return document;
@@ -591,11 +594,20 @@ GameLaunchConfig NormalizeGameConfig(const fs::path& gameDir, const std::string&
         if (!node || node->GetType() == XmlNode::typeComment) continue;
         const auto tag = Utf8(node->GetTag());
         if (tag == "save_dir" || tag == "icon") continue;
+        if (tag == "cursor") {
+            NoChildren(*node);
+            XmlNode checked;
+            CopyAttributes(*node, checked, {"id", "src"}, result);
+            // Win32 cursor resources are presentation hints. The host owns the pointer.
+            continue;
+        }
         if (tag == "module") {
             NoChildren(*node);
             XmlNode checked;
             CopyAttributes(*node, checked, {"file"}, result);
-            const auto module = Lower(Attr(*node, "file"));
+            auto module = Lower(Attr(*node, "file"));
+            std::replace(module.begin(), module.end(), '\\', '/');
+            if (module == "cspi_font.dll" || module == "$(current)/cspi_font.dll") continue;
             // Older launchers preload these libraries as optional sources for
             // script API lookup. Cotopha's portable builtins do not need them.
             // Do not load host libraries or silently accept game plug-ins;
