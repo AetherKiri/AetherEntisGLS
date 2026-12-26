@@ -754,6 +754,20 @@ GameLaunchConfig DiscoverGame(const fs::path& gameDir, const fs::path& explicitC
         }
         return config;
     };
+    const auto localized = [](const fs::path& path) {
+        const auto stem = Lower(path.stem().u8string());
+        static const std::pair<const char*, int> suffixes[] = {
+            {"_chs", 2}, {"-chs", 2}, {".chs", 2}, {"_zh-cn", 2}, {"_zh_cn", 2},
+            {"_cn", 2}, {"-cn", 2}, {u8"简体中文", 2}, {u8"汉化版", 2},
+            {"_cht", 1}, {"-cht", 1}, {".cht", 1}, {"_zh-tw", 1}, {"_zh_tw", 1}, {u8"繁體中文", 1}
+        };
+        for (const auto& [suffix, rank] : suffixes) {
+            const auto length = std::strlen(suffix);
+            if (stem.size() > length && stem.compare(stem.size()-length, length, suffix) == 0)
+                return std::make_pair(stem.substr(0, stem.size()-length), rank);
+        }
+        return std::make_pair(stem, 0);
+    };
     auto read = [&](const fs::path& path) {
         CheckContained(root, path);
         if (Lower(path.extension().u8string()) == ".exe") {
@@ -762,7 +776,34 @@ GameLaunchConfig DiscoverGame(const fs::path& gameDir, const fs::path& explicitC
         const auto bytes = ReadFile(path, maxXml);
         return NormalizeGameConfig(root, std::string(bytes.begin(), bytes.end()), path.filename().u8string());
     };
-    if (!explicitConfig.empty()) return read(explicitConfig.is_absolute() ? explicitConfig : root / explicitConfig);
+    if (!explicitConfig.empty()) {
+        const auto path = explicitConfig.is_absolute() ? explicitConfig : root / explicitConfig;
+        CheckContained(root, path);
+        const auto [stem, rank] = localized(path);
+        if (!rank || Lower(path.extension().u8string()) != ".exe" || path.parent_path() != root)
+            return read(path);
+        // A translated launcher can have a virtual-only resource tail. Keep
+        // PE validation strict and only recover an unreadable resource tree
+        // from the matching original. Explicit XML and valid PEs stay strict.
+        const auto bytes = ReadFile(path, maxExecutable);
+        std::vector<ExecutableConfig> resources;
+        try {
+            resources = ExecutableConfigs(bytes);
+        } catch (const ConfigError& error) {
+            fs::path original;
+            for (const auto& entry : io::List(root)) {
+                if (entry.info.kind != io::FileInfo::Kind::File || Lower(entry.name) != stem + ".exe") continue;
+                if (!original.empty()) throw;
+                original = root / fs::u8path(entry.name);
+            }
+            if (original.empty()) throw;
+            auto config = read(original);
+            config.warnings.push_back(path.filename().u8string() + ": " + error.what() +
+                                      ". Using " + original.filename().u8string());
+            return config;
+        }
+        return fromExecutable(path, resources);
+    }
     for (const char* name : {"entis-launcher.xml", "cotopha.xml"}) {
         const auto candidate = root / name;
         if (io::Stat(candidate).kind != io::FileInfo::Kind::Missing) return read(candidate);
@@ -779,7 +820,7 @@ GameLaunchConfig DiscoverGame(const fs::path& gameDir, const fs::path& explicitC
             auto resources = ExecutableConfigs(ReadFile(path, maxExecutable));
             if (resources.size() == 1) DecodeConfig(resources.front().bytes);
             if (!resources.empty()) candidates.emplace_back(path, std::move(resources));
-        } catch (const ConfigError& error) { scanErrors.push_back(error.what()); }
+        } catch (const ConfigError& error) { scanErrors.push_back(path.filename().u8string() + ": " + error.what()); }
     }
     std::sort(candidates.begin(), candidates.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     if (candidates.empty()) {
@@ -799,17 +840,8 @@ GameLaunchConfig DiscoverGame(const fs::path& gameDir, const fs::path& explicitC
     std::set<std::string> stems;
     for (const auto& candidate : candidates) stems.insert(Lower(candidate.first.stem().u8string()));
     const auto launcher = [&](const fs::path& path) {
-        const auto stem = Lower(path.stem().u8string());
-        static const std::pair<const char*, int> suffixes[] = {
-            {"_chs", 2}, {"-chs", 2}, {".chs", 2}, {"_zh-cn", 2}, {"_zh_cn", 2},
-            {"_cn", 2}, {"-cn", 2}, {u8"简体中文", 2}, {u8"汉化版", 2},
-            {"_cht", 1}, {"-cht", 1}, {".cht", 1}, {"_zh-tw", 1}, {"_zh_tw", 1}, {u8"繁體中文", 1}
-        };
-        for (const auto& [suffix, rank] : suffixes) {
-            const auto length = std::strlen(suffix);
-            if (stem.size() > length && stem.compare(stem.size()-length, length, suffix) == 0)
-                return std::make_pair(stem.substr(0, stem.size()-length), rank);
-        }
+        const auto [stem, rank] = localized(path);
+        if (rank) return std::make_pair(stem, rank);
         // Some patches append CN directly. Only strip an unseparated
         // suffix when the matching base launcher actually exists.
         if (stem.size() > 2 && stem.compare(stem.size()-2, 2, "cn") == 0) {

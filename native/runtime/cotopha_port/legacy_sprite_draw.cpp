@@ -28,7 +28,7 @@ struct LegacySpriteParameter : SGLSprite::Parameter {
 // Modern SGLSpriteText::GetRectangle reports only its current glyph image;
 // GetTextRectangle retains the real skin width/height and local transform.
 bool LegacyItemRectangle(SGLSprite& owner,const wchar_t* id,SGLRect& bounds) {
-    auto* item=id&&*id?owner.GetItemAs(id):&owner;
+    auto* item=FindLegacySpriteItem(owner,id);
     bounds=SGLRect(0,0,-1,-1);if(!item)return false;
     auto* text=ESLTypeCast<SGLSpriteText>(item);
     bool found=false;
@@ -468,7 +468,7 @@ ESLError HandleLegacySpriteDraw(ECSContext &context,ECSSprite &object,const wcha
         const bool range=std::wcsstr(method,L"Range")!=nullptr;
         if((error=count(set?2:1,set?3:2)))return error;
         ECSWideString id;if((error=context.GetArgumentAsStr(id,args,set?2:1,L"")))return error;
-        auto* item=id.IsEmpty()?&sprite:sprite.GetItemAs(id);
+        auto* item=FindLegacySpriteItem(sprite,id);
         if(!item)return push(); // Original Get* returns zero for an absent skin item.
         const auto direction=vertical?SGLSprite::scrollVert:SGLSprite::scrollHorz;
         if(!set)return push(range?item->GetScrollRange(direction):item->GetScrollPos(direction));
@@ -547,7 +547,7 @@ ESLError HandleLegacySpriteDraw(ECSContext &context,ECSSprite &object,const wcha
         S2DDVector position(x,y);
         if(!sprite.GlobalToLocal(position))return hit?push():context.PushObject(new ECSString);
         if(!hit) { auto *item=sprite.GetHitSpriteAt(position);return context.PushObject(new ECSString(item?static_cast<const wchar_t *>(item->GetID()):L"")); }
-        auto *item=id.IsEmpty()?&sprite:sprite.GetItemAs(id);
+        auto *item=FindLegacySpriteItem(sprite,id);
         if(!item)return push();
         std::vector<SGLSprite*> path;
         for(auto *p=item;p&&p!=&sprite;p=p->GetParent())path.push_back(p);
@@ -570,7 +570,7 @@ ESLError HandleLegacySpriteDraw(ECSContext &context,ECSSprite &object,const wcha
     if(named(L"SetFocus")||named(L"KillFocus")||named(L"SetCapture")||named(L"ReleaseCapture")) {
         if((error=count(1,2)))return error;
         ECSWideString id;if((error=context.GetArgumentAsStr(id,args,1,L"")))return error;
-        auto *item=id.IsEmpty()?&sprite:sprite.GetItemAs(id);
+        auto *item=FindLegacySpriteItem(sprite,id);
         if(!item)return push(eslErrGeneral);
         if(named(L"SetFocus"))return push(item->SetKeyFocus());
         if(named(L"KillFocus"))return push(item->KillKeyFocus());
@@ -587,7 +587,7 @@ ESLError HandleLegacySpriteDraw(ECSContext &context,ECSSprite &object,const wcha
         if((error=count(3,4)))return error;
         ECSWideString id,command;
         if((error=context.GetArgumentAsStr(id,args,1,L""))||(error=context.GetArgumentAsStr(command,args,2,L"")))return error;
-        auto *item=id.IsEmpty()?&sprite:sprite.GetItemAs(id);
+        auto *item=FindLegacySpriteItem(sprite,id);
         if(!item)return push(eslErrGeneral);
         SSystem::SXMLDocument nativeResult;
         const auto nativeError=item->InvokeCommands(command,&nativeResult);

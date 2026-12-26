@@ -3,6 +3,8 @@
 #include "runtime/cotopha_port/legacy_sprite.h"
 #include "runtime/cotopha_port/legacy_sprite_draw.h"
 #include "runtime/cotopha_port/legacy_window.h"
+#include "runtime/cotopha_port/legacy_motion_graphics.h"
+#include "runtime/cotopha_port/legacy_super_sprite.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -56,6 +58,100 @@ struct Joint {
         double t=double(elapsed)/duration;
         if(!mode && t>=1) { duration=0; t=1; }
         Sample(t>1 ? 2-t : t);
+    }
+};
+
+// The script names the Windows backend. Bind its device lifetime to the
+// existing SDK window and use its GL context for frame presentation.
+class FrameDevice final : public ECSObject {
+    ECSReference window_;
+public:
+    DECLARE_CLASS_INFO(FrameDevice, ECSObject)
+    FrameDevice() { m_vtType = csvtObject; }
+    ~FrameDevice() override { window_.SetReference(nullptr, nullptr); }
+    const wchar_t* GetTypeName() const override { return L"D3DRenderDevice"; }
+    ECSObject* GetTypeOf(const wchar_t* name) override {
+        return name && !std::wcscmp(name, GetTypeName()) ? this : ECSObject::GetTypeOf(name);
+    }
+    ECSObject* Duplicate() override {
+        auto* copy = new FrameDevice;
+        copy->window_.SetReference(window_.m_pRef, nullptr);
+        return copy;
+    }
+    ESLError Move(ECSContext& context, ECSObject* source) override {
+        auto* other = ESLTypeCast<FrameDevice>(ECSObject::GetEntity(source));
+        if (!other) return eslErrInvalidParam;
+        window_.SetReference(other->window_.m_pRef, &context);
+        context.delete_CSObject(source);
+        return eslErrSuccess;
+    }
+    ESLError UnaryOperate(ECSContext&, CSUnaryOperatorType) override { return eslErrNotSupported; }
+    ESLError Operate(ECSContext&, CSOperatorType, ECSObject*) override { return eslErrNotSupported; }
+    ESLError Compare(ECSContext&, int&, CSCompareType, ECSObject&) override { return eslErrNotSupported; }
+    ECSObject* GetVariableAt(int i) override { return i == -1 ? &window_ : ECSObject::GetVariableAt(i); }
+    void IndexAllMember() override {
+        ECSObject::IndexAllMember();
+        window_.IndexAllMember();
+        window_.m_pParent = this;
+        window_.m_nIndex = -1;
+    }
+    void CleanupAllReference(ECSContext& c) override { window_.CleanupAllReference(c); }
+    ESLError CommitAllReference(ECSContext& c) override { return window_.CommitAllReference(c); }
+    ESLError GetFunction(ECSContext&, int& index, const wchar_t* name) override {
+        if (!std::wcscmp(name, L"Initialize")) index = 0;
+        else if (!std::wcscmp(name, L"Release")) index = 1;
+        else return eslErrNotSupported;
+        return eslErrSuccess;
+    }
+    ECSWindow* Window() const { return ESLTypeCast<ECSWindow>(window_.m_pRef); }
+    ESLError CallFunction(ECSContext& c, int index, ECSObjArray<ECSObject>& args) override {
+        if (index != 0 && index != 1) return eslErrInvalidParam;
+        if (auto error = c.VerifyArgumentCount(args, index ? 1 : 2)) return error;
+        ECSWindow* window = nullptr;
+        if (!index) {
+            window = ESLTypeCast<ECSWindow>(c.GetArgumentObjectAs(args, 1, L"Window"));
+            if (!window) return eslErrInvalidParam;
+            LegacyMotionGLParent parent;
+            if (!CaptureLegacyMotionGLParent(*window, parent))
+                return c.PushObject(c.new_CSInteger(eslErrNotSupported));
+        }
+        window_.SetReference(window, &c);
+        return c.PushObject(c.new_CSInteger(0));
+    }
+};
+IMPLEMENT_CLASS_INFO(FrameDevice, ECSObject)
+
+class FrameSprite final : public ECSSuperSprite {
+    static constexpr int initialize = 8192;
+public:
+    const wchar_t* GetTypeName() const override { return L"D3DFrameSprite"; }
+    ECSObject* GetTypeOf(const wchar_t* name) override {
+        return name && !std::wcscmp(name, GetTypeName()) ? this : ECSSuperSprite::GetTypeOf(name);
+    }
+    ECSObject* Duplicate() override {
+        Lock lock;
+        auto copy = std::make_unique<FrameSprite>();
+        if (copy->CopySprite(*this)) return nullptr;
+        return copy.release();
+    }
+    ESLError GetFunction(ECSContext& c, int& index, const wchar_t* name) override {
+        if (std::wcscmp(name, L"Initialize")) return ECSSuperSprite::GetFunction(c, index, name);
+        index = initialize;
+        return eslErrSuccess;
+    }
+    ESLError CallFunction(ECSContext& c, int index, ECSObjArray<ECSObject>& args) override {
+        if (index != initialize) return ECSSuperSprite::CallFunction(c, index, args);
+        if (auto error = c.VerifyArgumentCount(args, 2)) return error;
+        auto* device = ESLTypeCast<FrameDevice>(c.GetArgumentObjectAs(args, 1, L"D3DRenderDevice"));
+        Lock lock;
+        auto* window = device ? device->Window() : nullptr;
+        if (!window || !window->NativeWindow()) return c.PushObject(c.new_CSInteger(eslErrInvalidParam));
+        SGLSize size;
+        if (window->NativeWindow()->GetDisplaySize(size) || size.w <= 0 || size.h <= 0 ||
+            uint64_t(size.w) * size.h > 0x4000000) return c.PushObject(c.new_CSInteger(eslErrGeneral));
+        const auto status = sprite_->CreateBuffer(size.w, size.h, formatImageARGB, 32);
+        if (!status) RecordLegacyImageCreation(formatImageARGB, size.w, size.h);
+        return c.PushObject(c.new_CSInteger(status));
     }
 };
 
@@ -355,6 +451,8 @@ public:
 
 ECSObject* CreateLegacyRenderObject(const wchar_t* name) {
     if(!name) return nullptr;
+    if (!std::wcscmp(name, L"D3DRenderDevice")) return new FrameDevice;
+    if (!std::wcscmp(name, L"D3DFrameSprite")) return new FrameSprite;
     if(!std::wcscmp(name,L"PolygonModel")) return new ModelObject(false);
     if(!std::wcscmp(name,L"ModelJoint")) return new ModelObject(true);
     if(!std::wcscmp(name,L"RenderSprite")) return new RenderObject;
