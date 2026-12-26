@@ -1,6 +1,7 @@
 #include <gls.h>
 #include "compatibility/sdk/legacy/runtime_support.h"
 #include "runtime/cotopha_port/legacy_speech.h"
+#include "runtime/cotopha_port/legacy_render_sprite.h"
 #include <atomic>
 #include <stdexcept>
 #include <cstdarg>
@@ -35,9 +36,11 @@ FunctionTable functions[] = {ENTRY(ECSContext), ENTRY(ECSReference), ENTRY(ECSIn
 CRITICAL_SECTION ECotophaScript::g_csCotopha;
 void LegacySetPlatformObjectFactory(LegacyPlatformObjectFactory factory) { platformFactory = factory; }
 ECSObject *LegacyCreatePlatformObject(ECSContext &context, const wchar_t *name) {
+    if (auto* object = CreateLegacyRenderObject(name)) return object;
     if (name && !EWideString::Compare(name, L"InputFilter")) return new ECSInputFilter;
     if (name && !EWideString::Compare(name, L"Window")) return new ECSWindow;
     if (name && !EWideString::Compare(name, L"Setup")) return new ECSSetup;
+    if (name && !EWideString::Compare(name, L"FontArray")) return CreateLegacyFontArray();
     if (name && !EWideString::Compare(name, L"MessageSprite")) return new ECSMessageSprite;
     if (name && !EWideString::Compare(name, L"EmoteSprite")) return new ECSEmoteSprite;
     if (name && !EWideString::Compare(name, L"SuperSprite")) return new ECSSuperSprite;

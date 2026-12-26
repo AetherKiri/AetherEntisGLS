@@ -291,6 +291,8 @@ public:
 };
 
 ECSWindow::ECSWindow() : window_(new WindowBridge(*this)) {
+    // The host window presents its root immediately, unlike child sprites.
+    sprite_->SetVisible(true);
     window_->AddChild(sprite_.get());
 }
 ECSWindow::~ECSWindow() {

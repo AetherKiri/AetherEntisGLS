@@ -97,7 +97,9 @@ void Run() {
         Registry() { SGLFont::FinalizeRemapFontTable(); }
         ~Registry() { SGLFont::FinalizeRemapFontTable(); }
     } registry;
+    ECSExecutionImage image;
     ECSContext context;
+    context.m_pcsxi=&image;
     ECSSetup setup;
     ECSArray empty;
     Require(Invoke(context,setup,{new ECSReference(&empty)})==0 && empty.m_varArray.GetSize()==0,
@@ -107,6 +109,33 @@ void Run() {
     // inspect that coverage instead of inferring a charset from its name.
     SGLFont::RegisterStockFont(latinName,new CoverageFont(L'A'));
     SGLFont::RegisterStockFont(japaneseName,new CoverageFont(0x3042));
+    {
+        std::unique_ptr<ECSObject> plugin(context.CreateExtendedObject(csvtObject,L"FontArray",nullptr));
+        auto* array=ESLTypeCast<ECSArray>(plugin.get());
+        Require(array && array->GetTypeOf(L"Array") && array->GetTypeOf(L"FontArray"),
+                "FontArray exposes both the plugin and native array interfaces");
+        ECSObjArray<ECSObject> args;
+        args.Add(new ECSReference(array));
+        int enumerate=-1, length=-1;
+        Require(!array->GetFunction(context,enumerate,L"EnumerateAllFonts") &&
+                !array->GetFunction(context,length,L"GetLength"),"plugin and inherited methods resolve");
+        auto call=[&](int method) {
+            Require(!array->CallFunction(context,method,args),"FontArray invocation");
+            std::unique_ptr<ECSObject> result(context.PopObject());
+            INT64 value=-1;
+            Require(result && !result->OperateInteger(value),"integer result from FontArray");
+            return value;
+        };
+        Require(call(enumerate)==0 && call(length)==2 && Contains(*array,latinName) && Contains(*array,japaneseName),
+                "EnumerateAllFonts returns success and appends registered families");
+        Require(call(enumerate)==0 && call(length)==4,"repeated calls retain existing array contents");
+        std::unique_ptr<ECSObject> copy(array->Duplicate());
+        Require(copy->GetTypeOf(L"FontArray") && Names(*static_cast<ECSArray*>(copy.get()))==Names(*array),
+                "copying a FontArray preserves its type and contents");
+        args.Add(new ECSInteger(1));
+        Require(array->CallFunction(context,enumerate,args)!=eslErrSuccess && array->m_varArray.GetSize()==4,
+                "unexpected arguments fail without modifying the array");
+    }
     ECSArray all;
     all.m_varArray.Add(new ECSString(L"existing entry"));
     Require(Invoke(context,setup,{new ECSReference(&all),new ECSInteger(0)})==3 &&

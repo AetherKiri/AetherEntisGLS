@@ -260,6 +260,16 @@ int main(int argc, char** argv) {
                 systemModules.gameId == unchangedIdentity.gameId,
                 "optional system DLL declarations use portable builtins without changing identity");
         rejectXml("<script src='main.csx'><module file='../user32.dll'/></script>","Windows DLL modules");
+        const auto legacyUi=NormalizeGameConfig(game,
+            "<script src='main.csx'><cursor id='focus' src='$(CURRENT)\\focus.cur'/>-->"
+            "<module file='$(CURRENT)\\CSPI_FONT.DLL'/><display caption='After'/></script>", "legacy-ui");
+        Require(legacyUi.title=="After" && legacyUi.normalizedXml.find("<cursor")==std::string::npos &&
+                legacyUi.normalizedXml.find("<module")==std::string::npos,
+                "legacy cursor suffix preserves subsequent elements without passing native modules to the VM");
+        rejectXml("<script src='main.csx'><module file='../cspi_font.dll'/></script>","Windows DLL modules");
+        rejectXml("<script src='main.csx'><cursor><module file='bad.dll'/></cursor></script>","Unsupported nested");
+        rejectXml("<script src='main.csx'><cursor/>-->text</script>","unexpected text");
+        rejectXml("<script src='main.csx'/>-->","unexpected text");
         rejectXml("<script src='main.csx'><module file='user32.dll' entry='other'/></script>","Unsupported attribute");
         rejectXml("<script src='main.csx'><module file='user32.dll'><file path='.'/></module></script>","Unsupported nested");
         rejectXml("<script src='main.csx'><update cmd='arbitrary.exe'/></script>","Unsupported launch configuration element");

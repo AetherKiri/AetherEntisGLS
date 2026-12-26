@@ -125,6 +125,66 @@ ESLError ECSSetup::StreamArgument(ECSContext &context,ECSObjArray<ECSObject> &ar
     consume(reinterpret_cast<const uint8_t *>(static_cast<const char *>(encoded)),encoded.GetLength());
     return eslErrSuccess;
 }
+namespace {
+void AppendRegisteredFonts(ECSArray& output, int flags) {
+    SSystem::SObjectArray<SSystem::SString> fonts;
+    SakuraGL::SGLFont::EnumerateFonts(fonts);
+    std::set<std::wstring> seen;
+    for(size_t i=0;i<fonts.GetLength();++i) {
+        const auto* name=fonts.GetAt(i);
+        if(!name || name->IsEmpty() || !seen.insert(static_cast<const wchar_t*>(*name)).second)continue;
+        bool matches=flags==0 || (flags&1);
+        // Portable registered fonts have Unicode coverage, not Windows
+        // charset IDs. Use representative Latin/Japanese glyphs for the
+        // ANSI/SHIFTJIS filters. No Windows symbol charset is fabricated.
+        if(!matches && (flags&6)) {
+            SakuraGL::SGLFont font;
+            SakuraGL::SGLFontStyle style;
+            style.pszFace=static_cast<const wchar_t*>(*name);style.nSize=16;
+            if(!font.SetStyle(style)) {
+                SakuraGL::SGLFontMetrics metrics{};
+                matches=((flags&2) && !font.GetMetrics(nullptr,0,metrics,L'A')) ||
+                    ((flags&4) && !font.GetMetrics(nullptr,0,metrics,L'\u3042'));
+            }
+        }
+        if(matches)output.m_varArray.Add(new ECSString(EWideString(*name)));
+    }
+}
+
+// cspi_font exposes an Array with one extra method. It appends family names
+// to the receiver and returns an error code, unlike Setup.GetFontList.
+class FontArray final : public ECSArray {
+public:
+    const wchar_t* GetTypeName() const override { return L"FontArray"; }
+    ECSObject* GetTypeOf(const wchar_t* name) override {
+        return name && !EWideString::Compare(name,L"Array") ? this : ECSArray::GetTypeOf(name);
+    }
+    ECSObject* Duplicate() override {
+        auto* copy=new FontArray;
+        copy->CopyFrom(*this);
+        if(m_pDefObj) copy->m_pDefObj=ECSTypeInfo::DuplicateType(m_pDefObj);
+        copy->m_nBounds=m_nBounds;
+        return copy;
+    }
+    ESLError GetFunction(ECSContext& context, int& index, const wchar_t* name) override {
+        if(name && !EWideString::Compare(name,L"EnumerateAllFonts")) {
+            index=static_cast<int>(m_staFuncName->GetSize());
+            return eslErrSuccess;
+        }
+        return ECSArray::GetFunction(context,index,name);
+    }
+    ESLError CallFunction(ECSContext& context, int index, ECSObjArray<ECSObject>& args) override {
+        if(index!=static_cast<int>(m_staFuncName->GetSize()))
+            return ECSArray::CallFunction(context,index,args);
+        if(const auto error=context.VerifyArgumentCount(args,1)) return error;
+        AppendRegisteredFonts(*this,0);
+        return context.PushObject(new ECSInteger(0));
+    }
+};
+}
+
+ECSObject* CreateLegacyFontArray() { return new FontArray; }
+
 ESLError ECSSetup::CallFunction(ECSContext &context,int index,ECSObjArray<ECSObject> &args) {
     if(index<0||index>=60)return ESLErrorMsg("Unknown Setup method");
     const auto named=[&](const wchar_t *name){return !EWideString::Compare(name,m_pwszFuncName[index]);};
@@ -136,28 +196,7 @@ ESLError ECSSetup::CallFunction(ECSContext &context,int index,ECSObjArray<ECSObj
         if(!output)return ESLErrorMsg("Setup.GetFontList requires an Array");
         int flags=0;
         if((error=context.GetArgumentAsInt(flags,args,2,0)))return error;
-        SSystem::SObjectArray<SSystem::SString> fonts;
-        SakuraGL::SGLFont::EnumerateFonts(fonts);
-        std::set<std::wstring> seen;
-        for(size_t i=0;i<fonts.GetLength();++i) {
-            const auto* name=fonts.GetAt(i);
-            if(!name || name->IsEmpty() || !seen.insert(static_cast<const wchar_t*>(*name)).second)continue;
-            bool matches=flags==0 || (flags&1);
-            // Portable registered fonts have Unicode coverage, not Windows
-            // charset IDs. Use representative Latin/Japanese glyphs for the
-            // ANSI/SHIFTJIS filters. No Windows symbol charset is fabricated.
-            if(!matches && (flags&6)) {
-                SakuraGL::SGLFont font;
-                SakuraGL::SGLFontStyle style;
-                style.pszFace=static_cast<const wchar_t*>(*name);style.nSize=16;
-                if(!font.SetStyle(style)) {
-                    SakuraGL::SGLFontMetrics metrics{};
-                    matches=((flags&2) && !font.GetMetrics(nullptr,0,metrics,L'A')) ||
-                        ((flags&4) && !font.GetMetrics(nullptr,0,metrics,L'\u3042'));
-                }
-            }
-            if(matches)output->m_varArray.Add(new ECSString(EWideString(*name)));
-        }
+        AppendRegisteredFonts(*output,flags);
         return push(output->m_varArray.GetSize());
     }
     if(named(L"InstallationMessageBox")) {

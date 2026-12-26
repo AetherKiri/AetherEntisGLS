@@ -74,6 +74,7 @@ if(LEGACY_COMPILE_OBJECTS)
         "${LEGACY_RUNTIME_ROOT}/legacy_super_shading.cpp"
         "${LEGACY_RUNTIME_ROOT}/legacy_super_shading_math.cpp"
         "${LEGACY_RUNTIME_ROOT}/legacy_particle.cpp"
+        "${LEGACY_RUNTIME_ROOT}/legacy_render_sprite.cpp"
         "${LEGACY_RUNTIME_ROOT}/legacy_particle_model.cpp"
         "${LEGACY_RUNTIME_ROOT}/legacy_tone_filter.cpp"
         "${LEGACY_RUNTIME_ROOT}/legacy_sprite_draw.cpp"

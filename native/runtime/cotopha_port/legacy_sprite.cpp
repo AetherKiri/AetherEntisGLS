@@ -24,6 +24,14 @@ struct GraphicsLock {
     GraphicsLock() { SSystem::Lock(); }
     ~GraphicsLock() { SSystem::Unlock(); }
 };
+// Skin items belong to their native page. Script children have independent
+// ECS owners and must survive the loss of their parent.
+void RemoveSkinItems(SakuraGL::SGLSprite& page) {
+    for(size_t i=page.GetChildCount();i>0;--i) {
+        auto* child=page.GetChildAt(i-1);
+        if(!owners.count(child))page.RemoveChild(child);
+    }
+}
 }
 
 bool LegacySpriteDynamicModeEnabled(const SakuraGL::SGLSprite* native) {
@@ -64,6 +72,9 @@ bool ECSSprite::EnableLegacyDynamicMode(bool enabled) {
 ECSSprite::ECSSprite() : ECSSprite(new LegacyCallbackSprite<SakuraGL::SGLSpriteFormed>) {}
 ECSSprite::ECSSprite(SakuraGL::SGLSprite* nativeSprite) : sprite_(nativeSprite) {
     GraphicsLock lock;
+    // GLS3 script sprites start hidden. A game may attach a menu long before
+    // its first SetVisible call. Skin-owned controls retain their own defaults.
+    sprite_->SetVisible(false);
     owners[sprite_.get()] = this;
 }
 ECSSprite::~ECSSprite() {
@@ -108,10 +119,7 @@ ESLError ECSSprite::Release() {
     if(formed)formed->AttachSkin(nullptr);
     // ReleaseForm also detaches script children, losing their order and focus.
     // GLS3 removes only skin items; retain the existing script child links.
-    for(size_t i=sprite_->GetChildCount();i>0;--i) {
-        auto* child=sprite_->GetChildAt(i-1);
-        if(owners.find(child)==owners.end())sprite_->RemoveChild(child);
-    }
+    RemoveSkinItems(*sprite_);
     if(formed){formed->AttachFormParser(nullptr);formed->SetBasicForm(nullptr);}
     formSkin_.reset();
     sprite_->AttachImage(nullptr);
@@ -378,7 +386,9 @@ ESLError ECSSprite::CallFunction(ECSContext &context, int index, ECSObjArray<ECS
     }
     if (named(L"IsVisible") || named(L"GetParent") || named(L"GetZPosition") || named(L"GetPosition")) {
         if ((error = context.VerifyArgumentCount(args, 1))) return error;
-        if (named(L"IsVisible")) return result(sprite_->IsVisible() ? -1 : 0);
+        // EImageSprite reports fully transparent pages as hidden even when
+        // their visibility flag is set, e.g. before a scripted fade-in.
+        if (named(L"IsVisible")) return result(sprite_->IsVisible() && sprite_->GetTransparency() < 256 ? -1 : 0);
         if (named(L"GetZPosition")) return context.PushObject(new ECSReal(sprite_->GetPosition().z));
         if (named(L"GetParent")) {
             auto found = owners.find(sprite_->GetParent());
@@ -451,6 +461,13 @@ ESLError ECSSprite::CallFunction(ECSContext &context, int index, ECSObjArray<ECS
     }
     if (named(L"DetachAllSprite")) {
         if ((error = context.VerifyArgumentCount(args, 1))) return error;
+        // GLS3 removes the controls before detaching the script sprites.
+        // DetachAllChildren alone abandons the controls and their textures.
+        if(formSkin_) {
+            RemoveSkinItems(*sprite_);
+            legacyPage_=L"";
+            legacyItemState_.m_varArray.RemoveAll();
+        }
         sprite_->DetachAllChildren();
         return result();
     }
