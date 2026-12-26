@@ -279,9 +279,12 @@ engine_result_t tick(void* opaque, uint32_t) {
         requireOpen(p);
         if (!p.started) p.start();
         p.pump();
-        if (p.finished.load(std::memory_order_acquire) && p.exitCode && !p.stopping)
+        // Check errors and deliver the completion event from the same worker
+        // snapshot. A failure published mid-tick must not look like success.
+        const bool finished = p.finished.load(std::memory_order_acquire);
+        if (finished && p.exitCode && !p.stopping)
             throw std::runtime_error(p.workerError.empty() ? "EntisGLS script terminated with error" : p.workerError);
-        if (p.finished.load(std::memory_order_acquire) && !p.exitNotified && !p.stopping) {
+        if (finished && !p.exitNotified && !p.stopping) {
             p.exitNotified = true;
             if (p.host.platform_request) p.host.platform_request(p.host.user_data, "runtime_end", "");
         }

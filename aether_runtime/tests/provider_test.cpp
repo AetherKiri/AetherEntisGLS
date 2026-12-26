@@ -25,7 +25,12 @@ void waitFinished(void* value){
     const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
     while(std::chrono::steady_clock::now()<deadline){
         require(api.tick(value,16)==ENGINE_RESULT_OK,"empty VM tick");
-        if(state(value).at("finished").get<bool>())return;
+        if(state(value).at("finished").get<bool>()){
+            // The VM can finish between tick() and this snapshot. Only a
+            // host tick that observes completion can deliver runtime_end.
+            require(api.tick(value,16)==ENGINE_RESULT_OK,"deliver VM completion");
+            return;
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     throw std::runtime_error("VM did not terminate");
