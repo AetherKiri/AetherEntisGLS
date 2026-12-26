@@ -91,7 +91,7 @@ ESLError ECSSprite::RestoreLegacyItems() {
             if(!formed)return ESLErrorMsg("Saved Sprite form property needs a native formed Sprite");
             if(!std::wcscmp(key,L"text"))formed->SetSpriteText(id,value->m_varStr);
             else if(!std::wcscmp(key,L"font"))formed->SetSpriteTextFont(id,value->m_varStr);
-            else formed->SetSpriteImage(id,value->m_varStr);
+            else SetLegacyItemImage(*formed,formSkin_.get(),id,value->m_varStr);
         }
         if(auto* command=ESLTypeCast<ECSString>(state->m_varArray.GetAs(L"command"))) {
             if(!item||item->InvokeCommands(command->m_varStr))return missing(id,L"command","Saved Sprite command cannot be restored on its skin item");

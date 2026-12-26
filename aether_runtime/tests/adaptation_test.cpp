@@ -330,6 +330,14 @@ void imagePolygon() {
         require(object && object->GetTypeOf(name),"legacy model factory");
         return object;
     };
+    auto device=create(L"D3DRenderDevice"),frame=create(L"D3DFrameSprite");
+    require(frame->GetTypeOf(L"SuperSprite") && frame->GetTypeOf(L"Sprite"),"frame inherits sprite operations");
+    require(invoke(context,*frame,L"Initialize",{new ECSReference(device.get())})!=0,
+            "a frame requires a live window device");
+    require(!invoke(context,*device,L"Release",{}),"release an uninitialized device");
+    require(!invoke(context,*frame,L"CreateSprite",{new ECSInteger(formatImageARGB),new ECSInteger(8),new ECSInteger(6)}),
+            "frame uses inherited image storage");
+    require(!invoke(context,*frame,L"Release",{}),"release frame storage");
     auto model=create(L"PolygonModel"),joint=create(L"ModelJoint"),render=create(L"RenderSprite");
     require(!invoke(context,*model,L"CreateImagePolygon",{new ECSReference(&source)}),"create textured polygon");
     require(!invoke(context,*joint,L"AddModelRef",{new ECSReference(model.get())}),"joint references model");
@@ -367,9 +375,52 @@ void imagePolygon() {
     invoke(context,*render,L"Release",{});
     require(parent.NativeSprite().GetChildCount()==0,"release detaches layer");
 }
+void nestedItemImages() {
+    using namespace SakuraGL;
+    struct Page : ECSSprite {
+        Page() { formSkin_ = std::make_shared<SGLSkinManager>(); }
+        void add(const wchar_t* name, uint32_t color) {
+            auto* image = new SGLImage;
+            SGLImageInfo info;
+            info.width = info.height = 4;
+            info.depth = 32;
+            info.format = formatImageARGB;
+            require(!image->CreateBuffer(info) && !image->FillImage(SGLPalette(color)), "fill item image");
+            require(!formSkin_->AddResourceAs(name, image), "register item image");
+        }
+    };
+    ECSContext context;
+    Page page;
+    page.add(L"first", 0xffff0000);
+    page.add(L"second", 0xff00ff00);
+    SGLSprite group, thumbnail, direct;
+    group.SetID(L"group");
+    thumbnail.SetID(L"thumbnail");
+    direct.SetID(L"thumbnail");
+    page.NativeSprite().AddChild(&group);
+    group.AddChild(&thumbnail);
+    auto replace = [&](const wchar_t* name) {
+        require(!invoke(context,page,L"SetSpriteImage",{new ECSString(L"thumbnail"),new ECSString(name)}),
+                "replace nested image");
+        SGLPalette pixel;
+        require(thumbnail.GetAttachedImage() && !thumbnail.GetAttachedImage()->GetPixelRGBA(pixel,0,0),
+                "read nested image");
+        return pixel.ui32;
+    };
+    require(replace(L"first")==0xffff0000 && replace(L"second")==0xff00ff00, "same-size image replacement");
+    require(!invoke(context,page,L"SetTransparency",{new ECSInteger(123),new ECSString(L"thumbnail")}) &&
+            thumbnail.GetTransparency()==123,"transparency resolves the same control");
+    page.NativeSprite().AddChild(&direct);
+    require(FindLegacySpriteItem(page.NativeSprite(),L"thumbnail")==&direct,"direct child takes precedence");
+    require(FindLegacySpriteItem(page.NativeSprite(),L"group\\thumbnail")==&thumbnail,"qualified item path");
+    page.NativeSprite().DetachChild(&direct);
+    group.DetachChild(&thumbnail);
+    page.NativeSprite().DetachChild(&group);
+}
 void graphics() {
     using namespace SakuraGL;
     imagePolygon();
+    nestedItemImages();
     class TestFont final : public SGLFontObject {
     public:
         SGLFontObject* NewFont(const SGLFontStyle&) override { return new TestFont; }
