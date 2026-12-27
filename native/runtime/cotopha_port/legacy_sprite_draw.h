@@ -6,10 +6,11 @@ class ECSSprite;
 class ECSObject;
 class ECSResource;
 class ESLFileObject;
-namespace SakuraGL {struct SGLRect;class S3DRenderContextInterface;class SGLImageObject;}
+namespace SakuraGL {class SGLSprite;struct SGLRect;class S3DRenderContextInterface;class SGLImageObject;}
 template<class T> class ECSObjArray;
 struct LegacySpriteDrawState;
 
+SakuraGL::SGLSprite* FindLegacySpriteItem(SakuraGL::SGLSprite& owner, const wchar_t* id);
 ESLError HandleLegacySpriteDraw(ECSContext &, ECSSprite &, const wchar_t *method,
                                ECSObjArray<ECSObject> &, bool &handled);
 void ResetLegacySpriteDrawState(ECSSprite &,bool preserveTone=false);

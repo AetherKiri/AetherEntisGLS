@@ -97,8 +97,39 @@ const wchar_t *ECSSprite::GetTypeName() const { return L"Sprite"; }
 ECSObject *ECSSprite::GetTypeOf(const wchar_t *name) {
     return name && (!std::wcscmp(name, L"Sprite") || !std::wcscmp(name, L"Resource")) ? this : nullptr;
 }
+// GLS3 searches direct controls first, then child pages in sprite order.
+// The SDK only follows explicit paths, so an unqualified ID in an embedded
+// page must also be looked up below the current page.
+SakuraGL::SGLSprite* FindLegacySpriteItem(SakuraGL::SGLSprite& owner, const wchar_t* id) {
+    if (!id || !*id) return &owner;
+    if (auto* item = owner.GetItemAs(id)) return item;
+    for (size_t i = 0; i < owner.GetChildCount(); ++i) {
+        auto* child = owner.GetChildAt(i);
+        if (!child) continue;
+        if (auto* item = FindLegacySpriteItem(*child, id)) return item;
+    }
+    return nullptr;
+}
+
+namespace {
+void SetLegacyItemImage(SakuraGL::SGLSpriteFormed& page, SakuraGL::SGLSkinManager* skin,
+                        const wchar_t* id, const wchar_t* value) {
+    if (!skin || page.GetItemAs(id)) {
+        page.SetSpriteImage(id, value);
+        return;
+    }
+    // Embedded pages may not own a skin. Resolve the image against the
+    // resource manager of the calling page, just as GLS3 does.
+    if (auto* item = FindLegacySpriteItem(page, id)) {
+        SakuraGL::SGLSkinManager::ImageDescription image{};
+        skin->GetRichImageAs(image, value);
+        item->AttachAnimation(image.pImage, image.pRect);
+    }
+}
+}
+
 SakuraGL::SGLSprite *ECSSprite::Item(const wchar_t *name) {
-    return name && *name ? sprite_->GetItemAs(name) : sprite_.get();
+    return FindLegacySpriteItem(*sprite_, name);
 }
 SakuraGL::SGLImageObject* ECSSprite::GetImage() const {
     if(auto* buffer=sprite_->GetFrameBuffer())return buffer->GetImage();
@@ -360,7 +391,7 @@ ESLError ECSSprite::CallFunction(ECSContext &context, int index, ECSObjArray<ECS
                 if (auto* environment=context.GetEnvironment()) environment->TranslateText(value);
                 formed->SetSpriteText(id, value);
             }
-            else if (named(L"SetSpriteImage")) formed->SetSpriteImage(id, value);
+            else if (named(L"SetSpriteImage")) SetLegacyItemImage(*formed, formSkin_.get(), id, value);
             else formed->SetSpriteTextFont(id, value);
             if(Item(id))RecordLegacyItemString(id,named(L"SetSpriteText")?L"text":named(L"SetSpriteImage")?L"image":L"font",value);
         }

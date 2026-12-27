@@ -330,6 +330,18 @@ int main(int argc, char** argv) {
         Require(DiscoverGame(localized).entryScript=="traditional.csx","truncated localized launcher falls back");
         fs::remove(localized/"story_cht.exe");
         Require(DiscoverGame(localized).entryScript=="original.csx","invalid translation keeps the base executable available");
+        auto virtualTail=Pe("<script src='localized.csx'/>");
+        Put32(virtualTail,0x98+96+20,0x4000);
+        Write(localized/"story_cn.exe",virtualTail);
+        const auto recovered=DiscoverGame(localized,fs::absolute(localized/"story_cn.exe"));
+        Require(recovered.entryScript=="original.csx" && !recovered.warnings.empty(),
+                "explicit translated launcher with an unreadable PE tree uses its original");
+        Write(localized/"unrelated_cn.exe",virtualTail);
+        Reject([&]{ DiscoverGame(localized,"unrelated_cn.exe"); },"crosses section boundary");
+        Write(localized/"story_cn.exe",Pe("<script>invalid document</script>"));
+        Reject([&]{ DiscoverGame(localized,"story_cn.exe"); },"unexpected text");
+        fs::remove(localized/"unrelated_cn.exe");
+        fs::remove(localized/"story_cn.exe");
         Write(localized/"StoryCN.exe",Pe("<script src='simplified.csx'/>"));
         Require(DiscoverGame(localized).entryScript=="simplified.csx","direct CN suffix matches base case-insensitively");
         Require(DiscoverGame(localized,"story.exe").entryScript=="original.csx","explicit base still overrides CN");
