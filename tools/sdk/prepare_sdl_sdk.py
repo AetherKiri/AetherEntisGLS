@@ -24,7 +24,10 @@ from prepare_sdl_graphics import transform_context
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
-    out = parser.parse_args().output.resolve()
+    parser.add_argument('--sdl-source', type=Path, default=ROOT/'vendor/sdl3')
+    parser.add_argument('--loquaty-source', type=Path, required=True)
+    args = parser.parse_args()
+    out = args.output.resolve()
     prepare_window(out)
     subprocess.run([sys.executable, str(ROOT/'tools/sdk/prepare_sdl_sync.py'),
         '--source', str(COTOPHA/'Source/common/sakura/ssys_synchronism.cpp'),
@@ -221,7 +224,7 @@ SDL_free(variables);
         old = 'if ( pNativeObj != NULL )\n\t{\n\t\tdelete\tpClone ;\n\t\treturn\tpObj ;'
         return replace_once(text, old, old.replace('!=', '=='))
     source_copy('Source/common/rosetta/rosetta_media.cpp', rosetta_media)
-    loquaty_file = ROOT/'vendor/official-loquaty/Loquaty/source/loquaty_file.cpp'
+    loquaty_file = args.loquaty_source/'Loquaty/source/loquaty_file.cpp'
     loquaty_text = loquaty_file.read_text(encoding='utf-8-sig')
     loquaty_text = loquaty_text.replace('lseek64', 'lseek').replace('off64_t', 'off_t')
     loquaty_text = replace_once(loquaty_text, 'ftruncate( m_file, 0 ) ;', """if ( ftruncate( m_file, 0 ) != 0 )
@@ -234,24 +237,24 @@ SDL_free(variables);
             LTrace( "failed to truncate file (error=%d)\\n", errno );
         }""")
     write(out/'loquaty/loquaty_file.cpp', loquaty_text)
-    records.append({'source': str(loquaty_file.relative_to(ROOT)),
+    records.append({'source': str(loquaty_file.relative_to(args.loquaty_source)),
         'sha256': hashlib.sha256(loquaty_file.read_bytes()).hexdigest(),
         'output': 'loquaty/loquaty_file.cpp'})
 
     compiler_name = 'loquaty_compiler_expression.cpp'
-    compiler_source = ROOT/'vendor/official-loquaty/Loquaty/source'/compiler_name
+    compiler_source = args.loquaty_source/'Loquaty/source'/compiler_name
     compiler_text = compiler_source.read_text(encoding='utf-8-sig')
     # A primitive array has no structure class to name in this diagnostic.
     primitive_branch = compiler_text.index('if ( typeNewElement.IsPrimitive() )')
     compiler_text = compiler_text[:primitive_branch] + replace_once(compiler_text[primitive_branch:],
         'pStructClass->GetFullClassName().c_str()', 'typeNewElement.GetTypeName().c_str()')
     write(out/'loquaty'/compiler_name, compiler_text)
-    records.append({'source': str(compiler_source.relative_to(ROOT)),
+    records.append({'source': str(compiler_source.relative_to(args.loquaty_source)),
         'sha256': hashlib.sha256(compiler_source.read_bytes()).hexdigest(),
         'output': 'loquaty/' + compiler_name})
 
     for name, count in (('loquaty_cls_clock.cpp', 3), ('loquaty_date_time.cpp', 2)):
-        clock_source = ROOT/'vendor/official-loquaty/Loquaty/source'/name
+        clock_source = args.loquaty_source/'Loquaty/source'/name
         clock_text = clock_source.read_text(encoding='utf-8-sig')
         clock_call = 'std::timespec_get( &ts, TIME_UTC )'
         if clock_text.count(clock_call) != count:
@@ -266,13 +269,13 @@ static int EntisTimespecGet(std::timespec* value) {
 #endif
 }''')
         write(out/'loquaty'/name, clock_text)
-        records.append({'source': str(clock_source.relative_to(ROOT)),
+        records.append({'source': str(clock_source.relative_to(args.loquaty_source)),
             'sha256': hashlib.sha256(clock_source.read_bytes()).hexdigest(),
             'output': 'loquaty/' + name})
 
     # Android's EGL provides a default display and pbuffers, but commonly not
     # desktop device-enumeration extensions. Godot owns the display connection.
-    egl_source = ROOT/'vendor/sdl3/src/video/SDL_egl.c'
+    egl_source = args.sdl_source/'src/video/SDL_egl.c'
     egl_text = egl_source.read_text()
     anchor = '    // Check for all extensions that are optional until used and fail if any is missing\n'
     if egl_text.count(anchor) != 1:
@@ -299,7 +302,7 @@ static int EntisTimespecGet(std::timespec* value) {
         return '#include "' + str(header.resolve()) + '"' if header.is_file() else match[0]
     egl_text = re.sub(r'#include "([^"]+)"', egl_include, egl_text)
     write(out/'source/SDL_egl.c', egl_text)
-    records.append({'source': str(egl_source.relative_to(ROOT)),
+    records.append({'source': 'SDL3/src/video/SDL_egl.c',
         'sha256': hashlib.sha256(egl_source.read_bytes()).hexdigest(),
         'output': 'source/SDL_egl.c'})
 

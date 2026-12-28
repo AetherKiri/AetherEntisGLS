@@ -1,7 +1,8 @@
+include("${CMAKE_CURRENT_LIST_DIR}/official_dependencies.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/sdl3_dependency.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/sdk_generation.cmake")
 entis_track_sdk_generation()
 # SDL owns platform services. The supplied SDK remains a read-only input.
-include("${CMAKE_CURRENT_LIST_DIR}/sdl3_dependency.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/sdl3_fonts.cmake")
 set(STUDYSTEADY_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
@@ -13,6 +14,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${STUDYSTEADY_ROOT}/tools/sdk/prepare_sdl_graphics.py")
 set(SDL_SDK_OVERLAY "${CMAKE_CURRENT_BINARY_DIR}/sdk-sdl")
 execute_process(COMMAND "${Python3_EXECUTABLE}" "${STUDYSTEADY_ROOT}/tools/sdk/prepare_sdl_sdk.py"
+    --sdl-source "${STUDYSTEADY_SDL3_ROOT}" --loquaty-source "${ENTIS_LOQUATY_ROOT}"
     --output "${SDL_SDK_OVERLAY}" COMMAND_ERROR_IS_FATAL ANY)
 set(SDL_SDK_INCLUDES
     "${SDL_SDK_OVERLAY}/include" "${SDL_SDK_OVERLAY}/Include/common"
@@ -77,7 +79,7 @@ add_library(gls4_sdl STATIC ${SDL_SDK_SOURCES}
     native/platform/sdl/mobile_orientation.cpp
     native/platform/sdl/sdl_sound_player.cpp native/platform/sdl/image_codec.cpp
     native/platform/sdl/sdk_image_codec.cpp)
-target_include_directories(gls4_sdl PRIVATE "${STUDYSTEADY_ROOT}/vendor/official-tinygltf")
+target_link_libraries(gls4_sdl PRIVATE entis_gltf_headers)
 target_link_libraries(gls4_sdl PUBLIC study_sdl_platform entis_game_files)
 if(ANDROID)
     target_link_libraries(gls4_sdl PUBLIC GLESv1_CM GLESv2 GLESv3 log)
@@ -96,13 +98,13 @@ else()
     find_package(OpenGL REQUIRED)
     target_link_libraries(gls4_sdl PUBLIC OpenGL::GL OpenGL::GLU)
 endif()
-file(GLOB LOQUATY_SOURCES CONFIGURE_DEPENDS "${STUDYSTEADY_ROOT}/vendor/official-loquaty/Loquaty/source/*.cpp")
+file(GLOB LOQUATY_SOURCES CONFIGURE_DEPENDS "${ENTIS_LOQUATY_ROOT}/Loquaty/source/*.cpp")
 foreach(source loquaty_file.cpp loquaty_compiler_expression.cpp loquaty_cls_clock.cpp loquaty_date_time.cpp)
-    list(REMOVE_ITEM LOQUATY_SOURCES "${STUDYSTEADY_ROOT}/vendor/official-loquaty/Loquaty/source/${source}")
+    list(REMOVE_ITEM LOQUATY_SOURCES "${ENTIS_LOQUATY_ROOT}/Loquaty/source/${source}")
     list(APPEND LOQUATY_SOURCES "${SDL_SDK_OVERLAY}/loquaty/${source}")
 endforeach()
 add_library(loquaty STATIC ${LOQUATY_SOURCES})
-target_include_directories(loquaty PUBLIC "${STUDYSTEADY_ROOT}/vendor/official-loquaty/Loquaty/include")
+target_include_directories(loquaty PUBLIC "${ENTIS_LOQUATY_ROOT}/Loquaty/include")
 target_link_libraries(gls4_sdl PUBLIC loquaty)
 set_target_properties(gls4_sdl loquaty PROPERTIES POSITION_INDEPENDENT_CODE ON)
 include("${CMAKE_CURRENT_LIST_DIR}/legacy_runtime.cmake")

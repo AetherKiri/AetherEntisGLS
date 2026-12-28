@@ -87,7 +87,7 @@ python3 tools/build/build_sdl_desktop.py --arch x86_64
 python3 tools/build/build_sdl_desktop.py --arch arm64
 ```
 
-固定依赖包括 SDL3 3.4.16 和 FreeType 2.14.3。默认 CMake 构建通用启动器：
+Aether 使用 vcpkg 管理第三方依赖。独立启动器首次配置时会获取固定版本的 SDL3 3.4.16、FreeType 2.14.3、Loquaty 和 TinyGLTF，也可以运行 `python3 tools/ci/ci_prepare_dependencies.py` 提前准备这些依赖。默认 CMake 构建通用启动器：
 
 ```sh
 cmake -S . -B build/launcher -DENTISGLS_LAUNCHER=ON -DCMAKE_BUILD_TYPE=Release

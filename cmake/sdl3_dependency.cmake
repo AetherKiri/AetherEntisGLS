@@ -1,10 +1,20 @@
 # Optional platform dependency. Including this file defines SDL3::SDL3 from the
 # pinned source distribution; it does not change the existing Android backend.
 include_guard(GLOBAL)
+if(VCPKG_TOOLCHAIN)
+    set(STUDYSTEADY_SDL3_ROOT "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share/entis-sdl3-source")
+else()
+    set(STUDYSTEADY_SDL3_ROOT "${CMAKE_CURRENT_LIST_DIR}/../vendor/sdl3")
+    if(NOT EXISTS "${STUDYSTEADY_SDL3_ROOT}/CMakeLists.txt")
+        execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/../tools/sdk/setup_sdl3.py"
+            COMMAND_ERROR_IS_FATAL ANY)
+    endif()
+endif()
 if(AETHER_ENTISGLS_EMBEDDED)
     # Godot also contains SDL. C/C++ visibility does not isolate Objective-C
     # class names, so build a private pinned SDL with its own ObjC namespace.
     function(entis_build_embedded_sdl)
+        set(SDL_ANDROID_JAR OFF)
         set(SDL_SHARED OFF)
         set(SDL_STATIC ON)
         set(SDL_TEST_LIBRARY OFF)
@@ -20,7 +30,7 @@ if(AETHER_ENTISGLS_EMBEDDED)
         set(SDL_GPU OFF)
         set(SDL_TRAY OFF)
         set(SDL_RENDER OFF)
-        get_filename_component(source "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../vendor/sdl3" ABSOLUTE)
+        set(source "${STUDYSTEADY_SDL3_ROOT}")
         add_subdirectory("${source}" "${CMAKE_CURRENT_BINARY_DIR}/embedded-sdl3" EXCLUDE_FROM_ALL)
         set_target_properties(SDL3-static PROPERTIES POSITION_INDEPENDENT_CODE ON
             C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden)
@@ -69,11 +79,6 @@ if(AETHER_ENTISGLS_EMBEDDED)
     endfunction()
     entis_build_embedded_sdl()
     return()
-endif()
-
-get_filename_component(STUDYSTEADY_SDL3_ROOT "${CMAKE_CURRENT_LIST_DIR}/../vendor/sdl3" ABSOLUTE)
-if(NOT EXISTS "${STUDYSTEADY_SDL3_ROOT}/CMakeLists.txt")
-    message(FATAL_ERROR "SDL3 sources are missing. Run: python3 tools/sdk/setup_sdl3.py")
 endif()
 
 # SDL's Android Java bootstrap loads libSDL3.so. Other platforms can link the

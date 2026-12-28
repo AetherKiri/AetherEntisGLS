@@ -92,7 +92,9 @@ shared contexts, audio pause/resume, three start/stop cycles, and preservation o
 the host UIKit hierarchy. The app writes `Documents/result.json`; no game assets
 or signing exceptions are required for the simulator test.
 
-For a standalone build of this public package:
+Aether installs the pinned SDL and Loquaty sources through its vcpkg overlay ports. The runtime compiles those sources with its own platform drivers and generated SDK changes. TinyGLTF, stb, nlohmann-json, FreeType, zlib, Oniguruma, Boost, fmt and spdlog come from the host manifest.
+
+For a standalone build of this public package without the Aether toolchain:
 
 ```sh
 cmake -S aether_runtime -B out/aether -G Ninja \
@@ -147,6 +149,6 @@ have not been validated with that game.
 The integration started from upstream commit
 `8235a2afc57cb3284fe76d53998fd1b99e6b3e41`; Git history records the adaptations.
 Retain the existing SDK and third-party notices, including `EntisGLS/license.txt`,
-`assets/compat/licenses`, and `vendor/sdl3/LICENSE.txt`. The SDK has its own terms;
+`assets/compat/licenses`, and `assets/licenses/SDL3.txt`. The SDK has its own terms;
 this integration does not relicense it. No commercial scripts, assets or saves
 are included.

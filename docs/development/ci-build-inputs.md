@@ -12,13 +12,7 @@ Before configuring either Android or macOS, run:
 python3 tools/ci/ci_prepare_dependencies.py
 ```
 
-This downloads only the upstream release archives and font license used to
-verify the committed inputs. Their URLs and SHA-256 values are pinned in
-`tools/sdk/setup_sdl3.py` and `tools/sdk/setup_sdl_fonts.py`. Existing source, font and
-license files must match; preparation does not replace them. Downloads are
-stored in `build/downloads/` and may be cached between runs. A corrupted cache
-is rejected. `--offline` requires the cached verification inputs to exist.
-`build/ci/dependencies.json` records the verified input hashes.
+This prepares the standalone launcher’s pinned SDL and FreeType sources in ignored directories and verifies the committed font and license files. CMake uses the cached TinyGLTF and Loquaty archives from `build/downloads/` with the SHA-256 values in `vendor/official-entis-dependencies.json`. The `--offline` option requires all input archives and the font license to be cached. The report is written to `build/ci/dependencies.json`.
 
 The build also requires Python 3, CMake 3.20 or newer, and **Bison 3.8.2 or
 newer**. Set `TJS_BISON` to a host Bison executable or put it on `PATH`; on

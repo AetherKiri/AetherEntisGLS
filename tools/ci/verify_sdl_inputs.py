@@ -84,19 +84,10 @@ def main():
     dependency_manifest = "vendor/official-entis-dependencies.json"
     dependencies = json.loads((ROOT / dependency_manifest).read_text())
     for dependency in dependencies:
-        directory = ROOT / dependency["directory"]
-        # The recorded baseline sorts pathlib Paths component-by-component,
-        # which differs from sorting serialized path strings around slashes.
-        paths = sorted(path for path in directory.rglob("*") if path.is_file())
-        tree = hashlib.sha256()
-        for path in paths:
-            tree.update((sha256(path) + "  " + path.relative_to(directory).as_posix() + "\n").encode())
-        tree_hash = tree.hexdigest()
-        matches = tree_hash == dependency["source_tree_sha256"] and len(paths) == dependency["source_file_count"]
+        archive = ROOT / "build/downloads" / f"{dependency['name']}-{dependency['archive_sha256']}.tar.gz"
+        matches = archive.is_file() and sha256(archive) == dependency["archive_sha256"]
         rows.append({"name": "Official " + dependency["name"], "status": "PASS" if matches else "FAIL",
-            "files_checked": len(paths), "expected_files": dependency["source_file_count"],
-            "tree_sha256": tree_hash, "expected_tree_sha256": dependency["source_tree_sha256"],
-            "tree_order": "pathlib component order, matching the recorded baseline",
+            "files_checked": int(archive.is_file()), "archive_sha256": dependency["archive_sha256"],
             "commit": dependency["commit"], "baseline": dependency_manifest,
             "baseline_sha256": sha256(ROOT / dependency_manifest)})
 
@@ -128,7 +119,7 @@ def main():
     for row in rows:
         lines.append(f"| {row['name']} | {row['files_checked']} | {row['status']} |")
     lines.extend(["", f"共完成 {result['total_file_checks']} 项文件字节校验。详情及基线 SHA-256 见 `input-integrity.json`。", "",
-        "EntisGLS 保留部分按官方包迁移前的字节快照比较，路径按目录扁平化映射，已删除的 Primrose2/loquaty 分发包不参与检查；SDL3 按固定官方发布归档比较；Loquaty、TinyGLTF 按记录的完整源码树摘要比较。MotionPlayer/PSB/TJS 及其依赖按导入时字节快照比较，其来源本来就可能含提供者的本地修改。", "",
+        "EntisGLS 保留部分按官方包迁移前的字节快照比较，路径按目录扁平化映射，已删除的 Primrose2/loquaty 分发包不参与检查；SDL3 按固定官方发布归档比较；Loquaty 和 TinyGLTF 校验固定版本的源码归档。MotionPlayer/PSB/TJS 及其依赖按导入时字节快照比较，其来源本来就可能含提供者的本地修改。", "",
         "项目适配代码和 build 中的生成副本不属于这些只读输入。本次审计没有读取游戏资源、改写输入或重新生成 APK。", "",
         "复查命令：`python3 tools/ci/verify_sdl_inputs.py`。"])
     (args.output_dir / "input-integrity.md").write_text("\n".join(lines) + "\n")
