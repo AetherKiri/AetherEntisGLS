@@ -104,7 +104,7 @@ foreach(source loquaty_file.cpp loquaty_compiler_expression.cpp loquaty_cls_cloc
     list(APPEND LOQUATY_SOURCES "${SDL_SDK_OVERLAY}/loquaty/${source}")
 endforeach()
 add_library(loquaty STATIC ${LOQUATY_SOURCES})
-target_include_directories(loquaty PUBLIC "${ENTIS_LOQUATY_ROOT}/Loquaty/include")
+target_include_directories(loquaty PUBLIC "${ENTIS_LOQUATY_INCLUDE}")
 target_link_libraries(gls4_sdl PUBLIC loquaty)
 set_target_properties(gls4_sdl loquaty PROPERTIES POSITION_INDEPENDENT_CODE ON)
 include("${CMAKE_CURRENT_LIST_DIR}/legacy_runtime.cmake")
