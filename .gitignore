@@ -14,3 +14,7 @@ __pycache__/
 # Aether standalone integration outputs.
 /out/
 /.ci-public/
+
+# Non-vcpkg launcher builds prepare pinned, verified sources locally.
+/vendor/sdl3/
+/vendor/freetype/

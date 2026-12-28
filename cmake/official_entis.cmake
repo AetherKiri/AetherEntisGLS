@@ -6,12 +6,10 @@ endif()
 if(NOT STUDYSTEADY_ROOT)
     get_filename_component(STUDYSTEADY_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 endif()
-set(ENTIS_LOQUATY_ROOT "${STUDYSTEADY_ROOT}/vendor/official-loquaty")
-set(ENTIS_TINYGLTF_ROOT "${STUDYSTEADY_ROOT}/vendor/official-tinygltf")
+include("${CMAKE_CURRENT_LIST_DIR}/official_dependencies.cmake")
 foreach(required
         "${ENTIS_ROOT}/Source/common/sakura/ssys_environment.cpp"
-        "${ENTIS_LOQUATY_ROOT}/Loquaty/include/loquaty.h"
-        "${ENTIS_TINYGLTF_ROOT}/tiny_gltf.h")
+        "${ENTIS_LOQUATY_INCLUDE}/loquaty.h")
     if(NOT EXISTS "${required}")
         message(FATAL_ERROR "Missing official source dependency: ${required}")
     endif()
@@ -39,13 +37,13 @@ target_include_directories(gls4 PUBLIC
     "${ENTIS_ROOT}/Include/common" "${ENTIS_ROOT}/Include/unix"
     "${ENTIS_ROOT}/Include/opengl" "${ENTIS_ROOT}/Include/android"
     "${ENTIS_ROOT}/Include/android/gls4jclass"
-    "${ENTIS_LOQUATY_ROOT}/Loquaty/include"
-    PRIVATE "${ENTIS_TINYGLTF_ROOT}" "${ANDROID_NDK}/sources/android/cpufeatures")
+    "${ENTIS_LOQUATY_INCLUDE}"
+    PRIVATE "${ANDROID_NDK}/sources/android/cpufeatures")
 target_compile_definitions(gls4 PRIVATE PLATFORM_ANDROID ANDROID_NDK_VER=27 ANDROID_API_LEVEL=29 __arm__=1)
 target_compile_options(gls4 PRIVATE -Wno-invalid-offsetof -Wno-deprecated-declarations -fexceptions -frtti -fno-delete-null-pointer-checks)
 file(GLOB ENTIS_LOQUATY_SOURCES CONFIGURE_DEPENDS "${ENTIS_LOQUATY_ROOT}/Loquaty/source/*.cpp")
 add_library(loquaty STATIC ${ENTIS_LOQUATY_SOURCES})
-target_include_directories(loquaty PUBLIC "${ENTIS_LOQUATY_ROOT}/Loquaty/include")
+target_include_directories(loquaty PUBLIC "${ENTIS_LOQUATY_INCLUDE}")
 target_compile_options(loquaty PRIVATE -fexceptions -frtti -Wno-invalid-offsetof)
 set_target_properties(gls4 loquaty PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_link_libraries(gls4 PUBLIC loquaty)
+target_link_libraries(gls4 PUBLIC loquaty PRIVATE entis_gltf_headers)

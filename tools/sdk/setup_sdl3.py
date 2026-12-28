@@ -109,14 +109,11 @@ def verify(archive):
     print(f"SDL {VERSION}: verified {len(expected)} unmodified upstream files; archive SHA256 {ARCHIVE_SHA256}")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--verify", action="store_true", help="Verify only; do not create a missing source tree")
-    args = parser.parse_args()
+def prepare_sdl3(verify_only):
     get_archive()
     with tarfile.open(ARCHIVE, "r:gz") as archive:
         if not SOURCE.exists():
-            if args.verify:
+            if verify_only:
                 raise RuntimeError(f"SDL3 sources are missing; run {Path(__file__).name} without --verify")
             SOURCE.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(prefix=".sdl3-", dir=SOURCE.parent) as temporary:
@@ -129,9 +126,12 @@ def main():
                         shutil.copyfileobj(stream, out)
                     path.chmod(member.mode & 0o777)
                 staged.rename(SOURCE)
-            PROVENANCE.write_text(json.dumps(METADATA, indent=2) + "\n")
+            if not PROVENANCE.exists():
+                PROVENANCE.write_text(json.dumps(METADATA, indent=2) + "\n")
         verify(archive)
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--verify", action="store_true", help="Verify only; do not create a missing source tree")
+    prepare_sdl3(parser.parse_args().verify)

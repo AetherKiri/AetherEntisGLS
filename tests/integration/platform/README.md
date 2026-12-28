@@ -59,8 +59,7 @@ Run only these checks with `ctest --test-dir build/sdl-audio-check/cmake -R
 image_codec --output-on-failure`.
 
 `../image_codec.cpp` uses SDL 3.4's PNG IO APIs and a private, static stb JPEG
-implementation from `vendor/official-tinygltf`. Add that directory to the target
-include path. Static stb linkage prevents collisions with the SDK's tinygltf
+implementation from the `entis_gltf_headers` CMake target. Static stb linkage prevents collisions with the SDK's tinygltf
 translation unit. SDL 3.4.16's PNG writer treats a nonzero short write as success;
 the adapter therefore encodes to SDL memory first and validates the exact byte
 count written to the caller's actual output stream.

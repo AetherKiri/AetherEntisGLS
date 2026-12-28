@@ -1,6 +1,6 @@
 # OTF/CFF font rendering is shared by every SDL target; no system font install.
 include_guard(GLOBAL)
-if(AETHER_ENTISGLS_EMBEDDED)
+if(AETHER_ENTISGLS_EMBEDDED OR VCPKG_TOOLCHAIN)
     find_package(Freetype REQUIRED)
     if(NOT TARGET freetype)
         add_library(freetype ALIAS Freetype::Freetype)
@@ -9,7 +9,8 @@ if(AETHER_ENTISGLS_EMBEDDED)
 endif()
 set(STUDY_FREETYPE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/vendor/freetype")
 if(NOT EXISTS "${STUDY_FREETYPE_ROOT}/CMakeLists.txt")
-    message(FATAL_ERROR "Font dependencies are missing. Run python3 tools/sdk/setup_sdl_fonts.py")
+    execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/sdk/setup_sdl_fonts.py"
+        --freetype-only COMMAND_ERROR_IS_FATAL ANY)
 endif()
 execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/sdk/setup_sdl_fonts.py" --verify --freetype-only
     COMMAND_ERROR_IS_FATAL ANY)

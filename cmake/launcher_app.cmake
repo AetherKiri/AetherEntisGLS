@@ -14,7 +14,7 @@ set(SDL_APP_SOURCES native/launcher/psb_key_dialog.cpp native/launcher/game_conf
 find_package(nlohmann_json CONFIG QUIET)
 if(NOT TARGET nlohmann_json::nlohmann_json)
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/witch-json/nlohmann")
-    configure_file("${STUDYSTEADY_ROOT}/vendor/official-tinygltf/json.hpp"
+    configure_file("${ENTIS_TINYGLTF_ROOT}/json.hpp"
         "${CMAKE_CURRENT_BINARY_DIR}/witch-json/nlohmann/json.hpp" COPYONLY)
     add_library(entis_witch_json INTERFACE)
     target_include_directories(entis_witch_json INTERFACE "${CMAKE_CURRENT_BINARY_DIR}/witch-json")
@@ -76,5 +76,5 @@ else()
             "${STUDYSTEADY_ROOT}/assets" "$<TARGET_FILE_DIR:studysteady_sdl>/assets")
     endif()
 endif()
-target_link_libraries(studysteady_sdl PRIVATE legacy_objects legacy_foundation gls4_sdl motion_apk_runtime freetype z nlohmann_json::nlohmann_json)
+target_link_libraries(studysteady_sdl PRIVATE legacy_objects legacy_foundation gls4_sdl motion_apk_runtime freetype ZLIB::ZLIB nlohmann_json::nlohmann_json)
 entis_attach_cotopha_diagnostics(studysteady_sdl)
